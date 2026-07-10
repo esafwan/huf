@@ -1,0 +1,89 @@
+[
+  {
+    "step": "T1 Login",
+    "status": "START",
+    "time": "2026-06-14T00:45:54.103Z"
+  },
+  {
+    "step": "T1 Login",
+    "status": "PASS",
+    "time": "2026-06-14T00:45:55.040Z"
+  },
+  {
+    "step": "T2 Skills list",
+    "status": "START",
+    "time": "2026-06-14T00:45:55.040Z"
+  },
+  {
+    "step": "T2 Skills list",
+    "status": "PASS",
+    "time": "2026-06-14T00:45:55.826Z"
+  },
+  {
+    "step": "T3 Create skill",
+    "status": "START",
+    "time": "2026-06-14T00:45:55.827Z"
+  },
+  {
+    "step": "T3 Create skill",
+    "status": "PASS",
+    "detail": "e2e-browser-1781397956093",
+    "time": "2026-06-14T00:45:56.423Z"
+  },
+  {
+    "step": "T4 Export .huf",
+    "status": "START",
+    "time": "2026-06-14T00:45:56.423Z"
+  },
+  {
+    "step": "T4 Export .huf",
+    "status": "PASS",
+    "detail": "/Users/safwan/Code/Huf/huf/e2e/browser-tests/screenshots/e2e-browser-1781397956093.huf (308 bytes)",
+    "time": "2026-06-14T00:45:56.769Z"
+  },
+  {
+    "step": "T5 Import .huf",
+    "status": "START",
+    "time": "2026-06-14T00:45:56.769Z"
+  },
+  {
+    "step": "T5 Import .huf",
+    "status": "PASS",
+    "time": "2026-06-14T00:45:58.049Z"
+  },
+  {
+    "step": "T6 Marketplace install",
+    "status": "START",
+    "time": "2026-06-14T00:45:58.049Z"
+  },
+  {
+    "step": "T6 Marketplace install",
+    "status": "PASS",
+    "time": "2026-06-14T00:46:00.495Z"
+  },
+  {
+    "step": "T7 Agent Settings destination",
+    "status": "START",
+    "time": "2026-06-14T00:46:00.495Z"
+  },
+  {
+    "step": "T7 Agent Settings destination",
+    "status": "PASS",
+    "time": "2026-06-14T00:46:01.872Z"
+  },
+  {
+    "step": "T8 Attach skill to Agent",
+    "status": "START",
+    "time": "2026-06-14T00:46:01.872Z"
+  },
+  {
+    "step": "T8 Attach skill to Agent",
+    "status": "PASS",
+    "time": "2026-06-14T00:46:03.867Z"
+  },
+  {
+    "step": "All scenarios",
+    "status": "PASS",
+    "time": "2026-06-14T00:46:03.867Z"
+  }
+]
