@@ -261,9 +261,17 @@ class AgentManager:
             """
 
         if self.agent_doc.allow_chat:
-            from huf.ai.artifact_instructions import AI_ELEMENT_INSTRUCTIONS
+            from huf.ai.chart_artifact_instructions import CHART_ARTIFACT_INSTRUCTIONS
+            from huf.ai.artifact_instructions import (
+                AI_ELEMENT_INSTRUCTIONS,
+                MEDIA_ELEMENT_INSTRUCTIONS,
+                agent_has_media_tools,
+            )
 
+            instructions += CHART_ARTIFACT_INSTRUCTIONS
             instructions += AI_ELEMENT_INSTRUCTIONS
+            if agent_has_media_tools(self.agent_doc):
+                instructions += MEDIA_ELEMENT_INSTRUCTIONS
 
         model_settings = ModelSettings(
             temperature=self.agent_doc.temperature,
