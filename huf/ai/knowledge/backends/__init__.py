@@ -2,7 +2,7 @@
 Knowledge Backend Abstraction
 
 This module provides a unified interface for knowledge storage backends.
-Supported: SQLite FTS (keyword search), SQLite Vec (vector search), ChromaDB (vector search), PGVector (vector search), Zvec (vector search), Weaviate (vector + hybrid search)
+Supported: SQLite FTS (keyword search), SQLite Vec (vector search), ChromaDB (vector search), PGVector (vector search), Zvec (vector search), Weaviate (vector + hybrid search), FAISS (vector search)
 """
 
 from abc import ABC, abstractmethod
@@ -20,6 +20,7 @@ _BUILTIN_BACKENDS = {
 	"pgvector": "huf.ai.knowledge.backends.pgvector_backend.PGVectorBackend",
 	"zvec": "huf.ai.knowledge.backends.zvec_backend.ZvecBackend",
 	"weaviate": "huf.ai.knowledge.backends.weaviate_backend.WeaviateBackend",
+	"faiss": "huf.ai.knowledge.backends.faiss_backend.FaissBackend",
 }
 
 
