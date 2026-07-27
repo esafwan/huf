@@ -6,9 +6,11 @@ from huf.ai.tools.frappe_cloud import (
     handle_fc_archive_bench,
     handle_fc_create_bench,
     handle_fc_delete_webhook,
+    handle_fc_describe_huf_flow_webhook,
     handle_fc_add_ssh_key,
     handle_fc_generate_bench_ssh_certificate,
     handle_fc_list_benches,
+    handle_fc_register_huf_flow_webhook,
     handle_fc_create_site,
     handle_fc_site_options,
 )
@@ -118,6 +120,60 @@ def test_handle_fc_add_webhook(mock_request, mock_get_credential):
     assert data["success"] is True
     assert mock_request.call_args.args[:2] == ("POST", "https://frappecloud.com/api/method/press.api.webhook.add")
     assert mock_request.call_args.kwargs["json"]["events"] == ["Site Status Update"]
+
+def test_handle_fc_describe_huf_flow_webhook_flags_press_query_limitation():
+    result = handle_fc_describe_huf_flow_webhook(
+        huf_base_url="https://huf.example.com",
+        flow_id="flow 1",
+        webhook_key="secret/key",
+        events=["Site Status Update"],
+    )
+    data = json.loads(result)
+    assert data["success"] is True
+    assert data["results"]["endpoint"] == (
+        "https://huf.example.com/api/method/huf.ai.flow_api.flow_webhook"
+        "?flow_id=flow+1&webhook_key=secret%2Fkey"
+    )
+    assert data["results"]["press_endpoint_accepted"] is False
+    assert "query parameters" in data["results"]["blocked_reason"]
+
+def test_handle_fc_register_huf_flow_webhook_rejects_direct_query_endpoint():
+    result = handle_fc_register_huf_flow_webhook(
+        huf_base_url="https://huf.example.com",
+        flow_id="flow-1",
+        webhook_key="secret",
+        events=["Site Status Update"],
+    )
+    data = json.loads(result)
+    assert data["success"] is False
+    assert "query parameters" in data["error"]
+    assert data["results"]["receiver"] == "huf.ai.flow_api.flow_webhook"
+
+@patch("huf.ai.tools.frappe_cloud.get_credential")
+@patch("huf.ai.tools.frappe_cloud.httpx.request")
+def test_handle_fc_register_huf_flow_webhook_with_proxy_endpoint(mock_request, mock_get_credential):
+    mock_get_credential.side_effect = lambda service, key: "test_key" if key == "api_key" else "test_secret" if key == "api_secret" else "https://frappecloud.com"
+    mock_response = MagicMock()
+    mock_response.text = '{"message": {"name": "webhook-1", "enabled": 0, "raw": "full"}}'
+    mock_response.json.return_value = {"message": {"name": "webhook-1", "enabled": 0, "raw": "full"}}
+    mock_response.raise_for_status.return_value = None
+    mock_request.return_value = mock_response
+
+    result = handle_fc_register_huf_flow_webhook(
+        endpoint="https://webhooks.example.com/huf/fc-flow",
+        webhook_key="flow-secret",
+        events=["Site Status Update"],
+    )
+    data = json.loads(result)
+    assert data["success"] is True
+    assert data["results"]["webhook"] == "webhook-1"
+    assert data["results"]["endpoint"] == "https://webhooks.example.com/huf/fc-flow"
+    assert mock_request.call_args.args[:2] == ("POST", "https://frappecloud.com/api/method/press.api.webhook.add")
+    assert mock_request.call_args.kwargs["json"] == {
+        "endpoint": "https://webhooks.example.com/huf/fc-flow",
+        "secret": "flow-secret",
+        "events": ["Site Status Update"],
+    }
 
 @patch("huf.ai.tools.frappe_cloud.get_credential")
 @patch("huf.ai.tools.frappe_cloud.httpx.request")

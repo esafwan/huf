@@ -1,4 +1,5 @@
 import json
+from urllib.parse import urlencode, urlparse
 
 import frappe
 import httpx
@@ -77,6 +78,95 @@ def _required(kwargs, *keys):
 	if missing:
 		return f"{', '.join(missing)} {'are' if len(missing) > 1 else 'is'} required"
 	return None
+
+
+def _huf_flow_webhook_url(huf_base_url: str, flow_id: str, webhook_key: str) -> str:
+	query = urlencode({"flow_id": flow_id, "webhook_key": webhook_key})
+	return f"{huf_base_url.rstrip('/')}/api/method/huf.ai.flow_api.flow_webhook?{query}"
+
+
+def _press_accepts_webhook_endpoint(endpoint: str) -> bool:
+	parsed = urlparse(endpoint)
+	return parsed.scheme in ("http", "https") and bool(parsed.netloc) and not parsed.query
+
+
+def _compact_huf_webhook(endpoint: str, events: list[str], webhook_name: str | None = None) -> dict:
+	result = {
+		"endpoint": endpoint,
+		"events": events,
+		"receiver": "huf.ai.flow_api.flow_webhook",
+		"target": "Flow Definition trigger.webhook",
+		"payload": "Frappe Cloud JSON payload is stored in the Flow Run context_json.",
+	}
+	if webhook_name:
+		result["webhook"] = webhook_name
+	return result
+
+
+def handle_fc_describe_huf_flow_webhook(**kwargs) -> str:
+	try:
+		if error := _required(kwargs, "huf_base_url", "flow_id", "webhook_key"):
+			return json.dumps({"success": False, "error": error})
+
+		events = kwargs.get("events") or ["Site Status Update"]
+		endpoint = kwargs.get("endpoint") or _huf_flow_webhook_url(
+			kwargs["huf_base_url"],
+			kwargs["flow_id"],
+			kwargs["webhook_key"],
+		)
+		result = _compact_huf_webhook(endpoint, events)
+		result["press_endpoint_accepted"] = _press_accepts_webhook_endpoint(endpoint)
+		if not result["press_endpoint_accepted"]:
+			result["blocked_reason"] = (
+				"Press Webhook validation rejects endpoint URLs with query parameters. "
+				"Use a public HTTPS proxy/path endpoint that forwards to the Huf flow webhook URL."
+			)
+		return _success(result)
+	except Exception as e:
+		return _failure("Describe Huf Flow Webhook", e)
+
+
+def handle_fc_register_huf_flow_webhook(**kwargs) -> str:
+	try:
+		if error := _required(kwargs, "events"):
+			return json.dumps({"success": False, "error": error})
+
+		endpoint = kwargs.get("endpoint")
+		if not endpoint:
+			if error := _required(kwargs, "huf_base_url", "flow_id", "webhook_key"):
+				return json.dumps({"success": False, "error": error})
+			endpoint = _huf_flow_webhook_url(kwargs["huf_base_url"], kwargs["flow_id"], kwargs["webhook_key"])
+
+		if not _press_accepts_webhook_endpoint(endpoint):
+			return json.dumps(
+				{
+					"success": False,
+					"error": "Frappe Cloud rejects webhook endpoint URLs with query parameters",
+					"results": _compact_huf_webhook(endpoint, kwargs["events"]),
+				}
+			)
+
+		data = _make_fc_request(
+			"POST",
+			"press.api.webhook.add",
+			json_data={
+				"endpoint": endpoint,
+				"secret": kwargs.get("secret") or kwargs.get("webhook_key", ""),
+				"events": kwargs["events"],
+			},
+		)
+		message = _message(data)
+		if kwargs.get("full") or kwargs.get("debug"):
+			return _success(message)
+
+		webhook_name = message.get("name") if isinstance(message, dict) else None
+		return _success(_compact_huf_webhook(endpoint, kwargs["events"], webhook_name))
+	except Exception as e:
+		return _failure("Register Huf Flow Webhook", e)
+
+
+def handle_fc_delete_huf_flow_webhook(**kwargs) -> str:
+	return handle_fc_delete_webhook(**kwargs)
 
 
 def handle_fc_list_benches(**kwargs) -> str:
