@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from urllib.parse import urlencode, urlparse
 
@@ -85,6 +87,10 @@ def _huf_flow_webhook_url(huf_base_url: str, flow_id: str, webhook_key: str) -> 
 	return f"{huf_base_url.rstrip('/')}/api/method/huf.ai.flow_api.flow_webhook?{query}"
 
 
+def _huf_clean_flow_webhook_url(huf_base_url: str) -> str:
+	return f"{huf_base_url.rstrip('/')}/api/method/huf.ai.flow_api.flow_webhook_clean"
+
+
 def _press_accepts_webhook_endpoint(endpoint: str) -> bool:
 	parsed = urlparse(endpoint)
 	return parsed.scheme in ("http", "https") and bool(parsed.netloc) and not parsed.query
@@ -94,8 +100,9 @@ def _compact_huf_webhook(endpoint: str, events: list[str], webhook_name: str | N
 	result = {
 		"endpoint": endpoint,
 		"events": events,
-		"receiver": "huf.ai.flow_api.flow_webhook",
+		"receiver": "huf.ai.flow_api.flow_webhook_clean",
 		"target": "Flow Definition trigger.webhook",
+		"auth": "Frappe Cloud secret is read from X-Webhook-Secret and matched against the flow trigger auth.",
 		"payload": "Frappe Cloud JSON payload is stored in the Flow Run context_json.",
 	}
 	if webhook_name:
@@ -109,18 +116,26 @@ def handle_fc_describe_huf_flow_webhook(**kwargs) -> str:
 			return json.dumps({"success": False, "error": error})
 
 		events = kwargs.get("events") or ["Site Status Update"]
-		endpoint = kwargs.get("endpoint") or _huf_flow_webhook_url(
-			kwargs["huf_base_url"],
-			kwargs["flow_id"],
-			kwargs["webhook_key"],
-		)
+		if kwargs.get("endpoint"):
+			endpoint = kwargs["endpoint"]
+		elif kwargs.get("legacy_query_url"):
+			endpoint = _huf_flow_webhook_url(kwargs["huf_base_url"], kwargs["flow_id"], kwargs["webhook_key"])
+		else:
+			endpoint = _huf_clean_flow_webhook_url(kwargs["huf_base_url"])
 		result = _compact_huf_webhook(endpoint, events)
 		result["press_endpoint_accepted"] = _press_accepts_webhook_endpoint(endpoint)
 		if not result["press_endpoint_accepted"]:
 			result["blocked_reason"] = (
 				"Press Webhook validation rejects endpoint URLs with query parameters. "
-				"Use a public HTTPS proxy/path endpoint that forwards to the Huf flow webhook URL."
+				"Use Huf's clean flow webhook receiver instead."
 			)
+		result["key_sources"] = [
+			"X-Webhook-Secret",
+			"X-Huf-Webhook-Key",
+			"Authorization: Bearer",
+			"JSON/form field webhook_key",
+			"legacy query webhook_key",
+		]
 		return _success(result)
 	except Exception as e:
 		return _failure("Describe Huf Flow Webhook", e)
@@ -135,7 +150,11 @@ def handle_fc_register_huf_flow_webhook(**kwargs) -> str:
 		if not endpoint:
 			if error := _required(kwargs, "huf_base_url", "flow_id", "webhook_key"):
 				return json.dumps({"success": False, "error": error})
-			endpoint = _huf_flow_webhook_url(kwargs["huf_base_url"], kwargs["flow_id"], kwargs["webhook_key"])
+			endpoint = (
+				_huf_flow_webhook_url(kwargs["huf_base_url"], kwargs["flow_id"], kwargs["webhook_key"])
+				if kwargs.get("legacy_query_url")
+				else _huf_clean_flow_webhook_url(kwargs["huf_base_url"])
+			)
 
 		if not _press_accepts_webhook_endpoint(endpoint):
 			return json.dumps(
