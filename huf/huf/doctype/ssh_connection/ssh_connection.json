@@ -18,6 +18,16 @@
   "private_key",
   "private_key_passphrase",
   "ssh_certificate",
+  "bastion_section",
+  "use_bastion",
+  "bastion_host",
+  "bastion_port",
+  "bastion_username",
+  "bastion_private_key",
+  "bastion_private_key_passphrase",
+  "bastion_ssh_certificate",
+  "bastion_host_key_fingerprint",
+  "bastion_host_key_type",
   "host_key_section",
   "host_key_verification",
   "host_key_fingerprint",
@@ -112,6 +122,72 @@
    "fieldname": "ssh_certificate",
    "fieldtype": "Password",
    "label": "SSH Certificate"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "bastion_section",
+   "fieldtype": "Section Break",
+   "label": "Bastion / ProxyJump"
+  },
+  {
+   "default": "0",
+   "description": "Connect to Host through an SSH bastion using a direct-tcpip channel. Commands still run only on Host.",
+   "fieldname": "use_bastion",
+   "fieldtype": "Check",
+   "label": "Use Bastion"
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "fieldname": "bastion_host",
+   "fieldtype": "Data",
+   "label": "Bastion Host"
+  },
+  {
+   "default": "22",
+   "depends_on": "eval:doc.use_bastion",
+   "fieldname": "bastion_port",
+   "fieldtype": "Int",
+   "label": "Bastion Port"
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "fieldname": "bastion_username",
+   "fieldtype": "Data",
+   "label": "Bastion Username"
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "description": "Optional. When blank, the main private key is reused for the bastion.",
+   "fieldname": "bastion_private_key",
+   "fieldtype": "Password",
+   "label": "Bastion Private Key"
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "fieldname": "bastion_private_key_passphrase",
+   "fieldtype": "Password",
+   "label": "Bastion Private Key Passphrase"
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "description": "Optional. When blank, the main SSH certificate is reused for the bastion.",
+   "fieldname": "bastion_ssh_certificate",
+   "fieldtype": "Password",
+   "label": "Bastion SSH Certificate"
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "fieldname": "bastion_host_key_fingerprint",
+   "fieldtype": "Data",
+   "label": "Bastion Host Key Fingerprint",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.use_bastion",
+   "fieldname": "bastion_host_key_type",
+   "fieldtype": "Data",
+   "label": "Bastion Host Key Type",
+   "read_only": 1
   },
   {
    "fieldname": "host_key_section",

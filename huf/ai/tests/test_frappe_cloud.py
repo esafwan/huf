@@ -184,6 +184,9 @@ def test_handle_fc_provision_ssh_connection_creates_disabled_connection(mock_fra
     doc.host = "ssh.frappe.cloud"
     doc.port = 22
     doc.username = "bench-1"
+    doc.use_bastion = 1
+    doc.bastion_host = "n1-nuremberg.frappe.cloud"
+    doc.bastion_port = 22
     mock_frappe.get_doc.return_value = doc
 
     result = handle_fc_provision_ssh_connection(
@@ -194,16 +197,22 @@ def test_handle_fc_provision_ssh_connection_creates_disabled_connection(mock_fra
         ssh_certificate="CERT",
         certificate_name="cert-1",
         valid_until="2026-07-28 12:00:00",
+        proxy_server="n1-nuremberg.frappe.cloud",
     )
 
     data = json.loads(result)
     assert data["success"] is True
     assert data["results"]["name"] == "FC Bench SSH"
     assert data["results"]["enabled"] is False
+    assert data["results"]["use_bastion"] is True
+    assert data["results"]["bastion_host"] == "n1-nuremberg.frappe.cloud"
     assert data["results"]["public_key"] == "ssh-rsa AAAATEST"
     assert "ssh_certificate" not in json.dumps(data["results"])
     payload = mock_frappe.get_doc.call_args.args[0]
     assert payload["doctype"] == "SSH Connection"
     assert payload["auth_method"] == "Private Key"
     assert payload["ssh_certificate"] == "CERT"
+    assert payload["use_bastion"] == 1
+    assert payload["bastion_host"] == "n1-nuremberg.frappe.cloud"
+    assert payload["bastion_username"] == "bench-1"
     doc.insert.assert_called_once_with(ignore_permissions=True)

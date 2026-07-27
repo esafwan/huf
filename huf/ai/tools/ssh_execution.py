@@ -114,7 +114,7 @@ def _profile_for_ssh(agent) -> Any | None:
 def _build_policy_snapshot(agent, connection_doc, timeout_seconds: int | None) -> dict:
 	profile = _profile_for_ssh(agent)
 	execution_timeout = int(timeout_seconds or DEFAULT_EXECUTION_TIMEOUT_S)
-	return {
+	snapshot = {
 		"approval_mode": getattr(profile, "approval_mode", None) or "Ask Every Time",
 		"network_policy": getattr(profile, "network_policy", None) or None,
 		"limits": {
@@ -130,6 +130,13 @@ def _build_policy_snapshot(agent, connection_doc, timeout_seconds: int | None) -
 		"host": connection_doc.host,
 		"port": int(connection_doc.port or 22),
 	}
+	if getattr(connection_doc, "use_bastion", 0):
+		snapshot["bastion"] = {
+			"host": connection_doc.bastion_host,
+			"port": int(connection_doc.bastion_port or 22),
+			"username": connection_doc.bastion_username,
+		}
+	return snapshot
 
 
 def _validate_agent_connection_for_user(agent_doc: Any, connection_name: str, acting_user: str):
@@ -299,6 +306,14 @@ def run_ssh_command(
 	)
 	if denial:
 		frappe.throw(denial, frappe.PermissionError)
+	if getattr(connection_doc, "use_bastion", 0):
+		denial = _authorize_ssh_target(
+			connection_doc.bastion_host,
+			int(connection_doc.bastion_port or 22),
+			policy_snapshot.get("network_policy"),
+		)
+		if denial:
+			frappe.throw(denial, frappe.PermissionError)
 
 	command_ref = _sha256(command)
 	call = frappe.get_doc(
@@ -435,47 +450,112 @@ def _release_connection_slot(connection_name: str) -> None:
 	cache.set_value(key, current - 1, expires_in_sec=max(DEFAULT_EXECUTION_TIMEOUT_S * 2, 600))
 
 
-def _connect_transport(connection_doc, limits: dict):
-	timeout = int(limits.get("connection_timeout_seconds") or DEFAULT_CONNECTION_TIMEOUT_S)
-	sock = socket.create_connection((connection_doc.host, int(connection_doc.port or 22)), timeout=timeout)
+def _open_raw_transport(sock, timeout: int):
 	transport = paramiko.Transport(sock)
 	transport.banner_timeout = timeout
 	transport.handshake_timeout = timeout
 	transport.auth_timeout = timeout
 	transport.start_client(timeout=timeout)
 	server_key = transport.get_remote_server_key()
-	fingerprint = _fingerprint_for_key(server_key)
-	expected = (connection_doc.host_key_fingerprint or "").strip()
-	if fingerprint != expected:
-		transport.close()
-		frappe.throw(
-			f"SSH host key mismatch for {connection_doc.name}. Expected {expected}, got {fingerprint}.",
-			frappe.ValidationError,
-		)
-	if (connection_doc.host_key_type or "").strip() and server_key.get_name() != connection_doc.host_key_type:
-		transport.close()
-		frappe.throw(
-			f"SSH host key type mismatch for {connection_doc.name}. Expected {connection_doc.host_key_type}, got {server_key.get_name()}.",
-			frappe.ValidationError,
-		)
+	return transport, _fingerprint_for_key(server_key), server_key.get_name()
 
-	if connection_doc.auth_method == "Password":
+
+def _auth_transport(transport, connection_doc, *, bastion: bool = False) -> None:
+	if not bastion and connection_doc.auth_method == "Password":
 		transport.auth_password(
 			username=connection_doc.username,
 			password=connection_doc.get_password("password"),
 		)
-	else:
-		pkey = load_private_key_with_optional_certificate(
-			connection_doc.get_password("private_key"),
-			connection_doc.get_password("private_key_passphrase", raise_exception=False),
-			connection_doc.get_password("ssh_certificate", raise_exception=False),
-		)
-		transport.auth_publickey(username=connection_doc.username, key=pkey)
+		return
 
+	username = connection_doc.bastion_username if bastion else connection_doc.username
+	private_key = (
+		connection_doc.get_password("bastion_private_key", raise_exception=False)
+		if bastion
+		else connection_doc.get_password("private_key")
+	) or connection_doc.get_password("private_key")
+	passphrase = (
+		connection_doc.get_password("bastion_private_key_passphrase", raise_exception=False)
+		if bastion
+		else connection_doc.get_password("private_key_passphrase", raise_exception=False)
+	) or connection_doc.get_password("private_key_passphrase", raise_exception=False)
+	certificate = (
+		connection_doc.get_password("bastion_ssh_certificate", raise_exception=False)
+		if bastion
+		else connection_doc.get_password("ssh_certificate", raise_exception=False)
+	) or connection_doc.get_password("ssh_certificate", raise_exception=False)
+	transport.auth_publickey(
+		username=username,
+		key=load_private_key_with_optional_certificate(private_key, passphrase, certificate),
+	)
+
+
+def _verify_host_key(transport, connection_doc, *, bastion: bool = False) -> tuple[str, str]:
+	server_key = transport.get_remote_server_key()
+	fingerprint = _fingerprint_for_key(server_key)
+	host_key_type = server_key.get_name()
+	expected = (
+		(connection_doc.bastion_host_key_fingerprint or "").strip()
+		if bastion
+		else (connection_doc.host_key_fingerprint or "").strip()
+	)
+	if expected and fingerprint != expected:
+		transport.close()
+		label = "SSH bastion" if bastion else "SSH"
+		frappe.throw(
+			f"{label} host key mismatch for {connection_doc.name}. Expected {expected}, got {fingerprint}.",
+			frappe.ValidationError,
+		)
+	expected_type = (
+		(connection_doc.bastion_host_key_type or "").strip()
+		if bastion
+		else (connection_doc.host_key_type or "").strip()
+	)
+	if expected_type and host_key_type != expected_type:
+		transport.close()
+		label = "SSH bastion" if bastion else "SSH"
+		frappe.throw(
+			f"{label} host key type mismatch for {connection_doc.name}. Expected {expected_type}, got {host_key_type}.",
+			frappe.ValidationError,
+		)
+	return fingerprint, host_key_type
+
+
+def _connect_transport(connection_doc, limits: dict):
+	timeout = int(limits.get("connection_timeout_seconds") or DEFAULT_CONNECTION_TIMEOUT_S)
+	bastion_transport = None
+	if getattr(connection_doc, "use_bastion", 0):
+		bastion_sock = socket.create_connection(
+			(connection_doc.bastion_host, int(connection_doc.bastion_port or 22)),
+			timeout=timeout,
+		)
+		bastion_transport, _, _ = _open_raw_transport(bastion_sock, timeout)
+		_verify_host_key(bastion_transport, connection_doc, bastion=True)
+		_auth_transport(bastion_transport, connection_doc, bastion=True)
+		if not bastion_transport.is_authenticated():
+			bastion_transport.close()
+			frappe.throw("SSH bastion authentication failed.", frappe.PermissionError)
+		target_sock = bastion_transport.open_channel(
+			"direct-tcpip",
+			(connection_doc.host, int(connection_doc.port or 22)),
+			("127.0.0.1", 0),
+			timeout=timeout,
+		)
+		transport, _, _ = _open_raw_transport(target_sock, timeout)
+	else:
+		sock = socket.create_connection((connection_doc.host, int(connection_doc.port or 22)), timeout=timeout)
+		transport, _, _ = _open_raw_transport(sock, timeout)
+
+	fingerprint, host_key_type = _verify_host_key(transport, connection_doc)
+	_auth_transport(transport, connection_doc)
 	if not transport.is_authenticated():
 		transport.close()
+		if bastion_transport is not None:
+			bastion_transport.close()
 		frappe.throw("SSH authentication failed.", frappe.PermissionError)
-	return transport, fingerprint, server_key.get_name()
+	if bastion_transport is not None:
+		transport._huf_bastion_transport = bastion_transport
+	return transport, fingerprint, host_key_type
 
 
 def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint: str, host_key_type: str) -> SSHExecutionResult:
@@ -614,7 +694,10 @@ def execute_job(
 	finally:
 		if transport is not None:
 			try:
+				bastion_transport = getattr(transport, "_huf_bastion_transport", None)
 				transport.close()
+				if bastion_transport is not None:
+					bastion_transport.close()
 			except Exception:
 				pass
 		if acquired:

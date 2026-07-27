@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 import frappe
 
-from huf.ai.tools.ssh_execution import execute_job, run_ssh_command
+from huf.ai.tools.ssh_execution import _connect_transport, execute_job, run_ssh_command
 from huf.install import create_huf_roles
 
 
@@ -339,6 +339,96 @@ class TestSSHHostKeyVerification(_SSHExecutionTestBase):
 		self.assertEqual(call.status, "Failed")
 		self.assertIn("authentication failed", (call.error_message or "").lower())
 		transport.close.assert_called()
+
+
+class TestSSHBastionTransport(unittest.TestCase):
+	def test_connect_transport_opens_direct_tcpip_channel_through_bastion(self):
+		connection = Mock()
+		connection.name = "fc-bench"
+		connection.host = "f24-nuremberg.frappe.cloud"
+		connection.port = 22
+		connection.username = "frappe"
+		connection.auth_method = "Private Key"
+		connection.use_bastion = 1
+		connection.bastion_host = "n1-nuremberg.frappe.cloud"
+		connection.bastion_port = 22
+		connection.bastion_username = "frappe"
+		connection.host_key_fingerprint = _fingerprint_for(b"target-key")
+		connection.host_key_type = "ssh-ed25519"
+		connection.bastion_host_key_fingerprint = _fingerprint_for(b"bastion-key")
+		connection.bastion_host_key_type = "ssh-ed25519"
+		connection.get_password.side_effect = lambda fieldname, raise_exception=True: {
+			"private_key": "PRIVATE",
+			"private_key_passphrase": "",
+			"ssh_certificate": "CERT",
+			"bastion_private_key": "",
+			"bastion_private_key_passphrase": "",
+			"bastion_ssh_certificate": "",
+		}.get(fieldname, "")
+
+		bastion_transport = Mock()
+		target_transport = Mock()
+		bastion_channel = Mock()
+		bastion_transport.get_remote_server_key.return_value = _FakeHostKey(b"bastion-key")
+		target_transport.get_remote_server_key.return_value = _FakeHostKey(b"target-key")
+		bastion_transport.is_authenticated.return_value = True
+		target_transport.is_authenticated.return_value = True
+		bastion_transport.open_channel.return_value = bastion_channel
+
+		with patch("huf.ai.tools.ssh_execution.socket.create_connection", return_value=Mock()) as create_connection, \
+				patch(
+					"huf.ai.tools.ssh_execution.paramiko.Transport",
+					side_effect=[bastion_transport, target_transport],
+				) as transport_cls, \
+				patch(
+					"huf.ai.tools.ssh_execution.load_private_key_with_optional_certificate",
+					return_value=Mock(),
+				):
+			transport, fingerprint, host_key_type = _connect_transport(
+				connection,
+				{"connection_timeout_seconds": 7},
+			)
+
+		create_connection.assert_called_once_with(("n1-nuremberg.frappe.cloud", 22), timeout=7)
+		self.assertEqual(transport_cls.call_args_list[0].args[0], create_connection.return_value)
+		self.assertEqual(transport_cls.call_args_list[1].args[0], bastion_channel)
+		bastion_transport.open_channel.assert_called_once_with(
+			"direct-tcpip",
+			("f24-nuremberg.frappe.cloud", 22),
+			("127.0.0.1", 0),
+			timeout=7,
+		)
+		bastion_transport.auth_publickey.assert_called_once()
+		target_transport.auth_publickey.assert_called_once()
+		self.assertIs(transport, target_transport)
+		self.assertIs(getattr(transport, "_huf_bastion_transport"), bastion_transport)
+		self.assertEqual(fingerprint, _fingerprint_for(b"target-key"))
+		self.assertEqual(host_key_type, "ssh-ed25519")
+
+	def test_connect_transport_rejects_bastion_host_key_mismatch(self):
+		connection = Mock()
+		connection.name = "fc-bench"
+		connection.host = "target.example"
+		connection.port = 22
+		connection.username = "frappe"
+		connection.auth_method = "Private Key"
+		connection.use_bastion = 1
+		connection.bastion_host = "proxy.example"
+		connection.bastion_port = 22
+		connection.bastion_username = "frappe"
+		connection.bastion_host_key_fingerprint = _fingerprint_for(b"expected")
+		connection.bastion_host_key_type = "ssh-ed25519"
+		connection.get_password.return_value = "PRIVATE"
+
+		bastion_transport = Mock()
+		bastion_transport.get_remote_server_key.return_value = _FakeHostKey(b"actual")
+
+		with patch("huf.ai.tools.ssh_execution.socket.create_connection", return_value=Mock()), \
+				patch("huf.ai.tools.ssh_execution.paramiko.Transport", return_value=bastion_transport):
+			with self.assertRaises(frappe.ValidationError):
+				_connect_transport(connection, {})
+
+		bastion_transport.close.assert_called()
 
 
 class TestSSHExecutionLimits(_SSHExecutionTestBase):

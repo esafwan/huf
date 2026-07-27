@@ -509,6 +509,19 @@ def handle_fc_provision_ssh_connection(**kwargs) -> str:
 			"frappe_cloud_certificate": certificate_doc.get("name") or "",
 			"frappe_cloud_certificate_valid_until": certificate_doc.get("valid_until"),
 		}
+		bastion_host = kwargs.get("bastion_host") or kwargs.get("proxy_host") or kwargs.get("proxy_server")
+		if bastion_host:
+			payload.update(
+				{
+					"use_bastion": 1,
+					"bastion_host": bastion_host,
+					"bastion_port": int(kwargs.get("bastion_port") or kwargs.get("proxy_port") or 22),
+					"bastion_username": kwargs.get("bastion_username") or kwargs["username"],
+					"bastion_private_key": kwargs.get("bastion_private_key") or "",
+					"bastion_private_key_passphrase": kwargs.get("bastion_private_key_passphrase") or "",
+					"bastion_ssh_certificate": kwargs.get("bastion_ssh_certificate") or "",
+				}
+			)
 		if connection_name:
 			doc = frappe.get_doc("SSH Connection", connection_name)
 			for key, value in payload.items():
@@ -531,6 +544,9 @@ def handle_fc_provision_ssh_connection(**kwargs) -> str:
 			"bench": bench,
 			"certificate": certificate_doc.get("name"),
 			"valid_until": certificate_doc.get("valid_until"),
+			"use_bastion": bool(getattr(doc, "use_bastion", 0)),
+			"bastion_host": getattr(doc, "bastion_host", None),
+			"bastion_port": int(getattr(doc, "bastion_port", 22) or 22),
 			"public_key": _public_key_from_private_key(private_key, passphrase),
 			"next_step": "Enroll the host key, enable the connection, then allowlist it on an agent before running SSH commands.",
 		}
