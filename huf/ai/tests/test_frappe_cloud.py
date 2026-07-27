@@ -8,6 +8,7 @@ from huf.ai.tools.frappe_cloud import (
     handle_fc_delete_webhook,
     handle_fc_add_ssh_key,
     handle_fc_generate_bench_ssh_certificate,
+    handle_fc_provision_ssh_connection,
     handle_fc_list_benches,
     handle_fc_create_site,
     handle_fc_site_options,
@@ -167,3 +168,42 @@ def test_handle_fc_generate_bench_ssh_certificate(mock_request, mock_get_credent
     assert data["results"] == {"name": "cert-1", "valid_until": "soon"}
     assert mock_request.call_args.args[:2] == ("POST", "https://frappecloud.com/api/method/press.api.bench.generate_certificate")
     assert mock_request.call_args.kwargs["json"] == {"name": "bench-1"}
+
+
+@patch("huf.ai.tools.frappe_cloud.load_private_key_with_optional_certificate")
+@patch("huf.ai.tools.frappe_cloud.frappe")
+def test_handle_fc_provision_ssh_connection_creates_disabled_connection(mock_frappe, mock_load_key):
+    key = MagicMock()
+    key.get_name.return_value = "ssh-rsa"
+    key.get_base64.return_value = "AAAATEST"
+    mock_load_key.return_value = key
+    mock_frappe.db.get_value.return_value = None
+    doc = MagicMock()
+    doc.name = "FC Bench SSH"
+    doc.enabled = 0
+    doc.host = "ssh.frappe.cloud"
+    doc.port = 22
+    doc.username = "bench-1"
+    mock_frappe.get_doc.return_value = doc
+
+    result = handle_fc_provision_ssh_connection(
+        bench="bench-1",
+        host="ssh.frappe.cloud",
+        username="bench-1",
+        private_key="PRIVATE",
+        ssh_certificate="CERT",
+        certificate_name="cert-1",
+        valid_until="2026-07-28 12:00:00",
+    )
+
+    data = json.loads(result)
+    assert data["success"] is True
+    assert data["results"]["name"] == "FC Bench SSH"
+    assert data["results"]["enabled"] is False
+    assert data["results"]["public_key"] == "ssh-rsa AAAATEST"
+    assert "ssh_certificate" not in json.dumps(data["results"])
+    payload = mock_frappe.get_doc.call_args.args[0]
+    assert payload["doctype"] == "SSH Connection"
+    assert payload["auth_method"] == "Private Key"
+    assert payload["ssh_certificate"] == "CERT"
+    doc.insert.assert_called_once_with(ignore_permissions=True)

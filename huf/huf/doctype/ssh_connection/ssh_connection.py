@@ -8,13 +8,13 @@ from frappe.utils import now_datetime
 
 import base64
 import hashlib
-import io
 import socket
 
 import paramiko
 
+from huf.ai.tools.ssh_keys import load_private_key_with_optional_certificate
 
-_PASSWORD_FIELDS = ("password", "private_key", "private_key_passphrase")
+_PASSWORD_FIELDS = ("password", "private_key", "private_key_passphrase", "ssh_certificate")
 
 
 class SSHConnection(Document):
@@ -77,22 +77,6 @@ def _fingerprint_for_key(server_key) -> str:
 	return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
 
 
-def _load_private_key(doc: SSHConnection):
-	private_key = doc.get_password("private_key")
-	passphrase = doc.get_password("private_key_passphrase", raise_exception=False) or None
-	for key_cls in (
-		paramiko.Ed25519Key,
-		paramiko.RSAKey,
-		paramiko.ECDSAKey,
-		paramiko.DSSKey,
-	):
-		try:
-			return key_cls.from_private_key(io.StringIO(private_key), password=passphrase)
-		except Exception:
-			continue
-	frappe.throw(_("Unsupported or invalid private key."), frappe.ValidationError)
-
-
 def _open_transport(doc: SSHConnection) -> tuple[paramiko.Transport, str, str]:
 	timeout = 10
 	sock = socket.create_connection((doc.host, int(doc.port or 22)), timeout=timeout)
@@ -111,7 +95,14 @@ def _open_transport(doc: SSHConnection) -> tuple[paramiko.Transport, str, str]:
 			password=doc.get_password("password"),
 		)
 	else:
-		transport.auth_publickey(username=doc.username, key=_load_private_key(doc))
+		transport.auth_publickey(
+			username=doc.username,
+			key=load_private_key_with_optional_certificate(
+				doc.get_password("private_key"),
+				doc.get_password("private_key_passphrase", raise_exception=False),
+				doc.get_password("ssh_certificate", raise_exception=False),
+			),
+		)
 
 	if not transport.is_authenticated():
 		transport.close()
@@ -213,6 +204,8 @@ def rotate_ssh_secret(
 		doc.private_key = private_key or ""
 		doc.private_key_passphrase = private_key_passphrase or ""
 		doc.password = ""
+		if "ssh_certificate" in doc.meta.get_valid_columns():
+			doc.ssh_certificate = ""
 
 	doc.key_rotated_on = now_datetime()
 	doc.save(ignore_permissions=True)

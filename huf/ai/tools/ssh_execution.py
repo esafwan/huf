@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
 import json
 import select
 import socket
@@ -25,6 +24,7 @@ import paramiko
 from frappe.utils import add_to_date, now_datetime
 
 from huf.permissions import has_capability
+from huf.ai.tools.ssh_keys import load_private_key_with_optional_certificate
 
 _TOOL_NAME = "run_ssh_command"
 _APPROVAL_TTL_HOURS = 24
@@ -89,21 +89,6 @@ def _pending_execution_key(approval_name: str) -> str:
 def _fingerprint_for_key(server_key) -> str:
 	digest = hashlib.sha256(server_key.asbytes()).digest()
 	return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
-
-
-def _load_private_key(private_key: str, passphrase: str | None):
-	password = passphrase or None
-	for key_cls in (
-		paramiko.Ed25519Key,
-		paramiko.RSAKey,
-		paramiko.ECDSAKey,
-		paramiko.DSSKey,
-	):
-		try:
-			return key_cls.from_private_key(io.StringIO(private_key), password=password)
-		except Exception:
-			continue
-	frappe.throw("Unsupported or invalid private key.", frappe.ValidationError)
 
 
 def _has_allowlisted_connection(agent, connection_name: str) -> bool:
@@ -480,9 +465,10 @@ def _connect_transport(connection_doc, limits: dict):
 			password=connection_doc.get_password("password"),
 		)
 	else:
-		pkey = _load_private_key(
+		pkey = load_private_key_with_optional_certificate(
 			connection_doc.get_password("private_key"),
 			connection_doc.get_password("private_key_passphrase", raise_exception=False),
+			connection_doc.get_password("ssh_certificate", raise_exception=False),
 		)
 		transport.auth_publickey(username=connection_doc.username, key=pkey)
 

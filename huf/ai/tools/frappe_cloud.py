@@ -4,6 +4,7 @@ import frappe
 import httpx
 
 from huf.ai.tools.credentials import get_credential, update_last_error
+from huf.ai.tools.ssh_keys import load_private_key_with_optional_certificate
 
 logger = frappe.logger("huf")
 SERVICE_NAME = "frappe_cloud"
@@ -63,6 +64,24 @@ def _compact(data, fields=None):
 	if isinstance(data, dict):
 		return {field: data.get(field) for field in fields if field in data}
 	return data
+
+
+def _certificate_fields():
+	return (
+		"name",
+		"valid_until",
+		"certificate_type",
+		"group",
+		"user_ssh_key",
+		"ssh_certificate",
+	)
+
+
+def _compact_certificate(message, *, include_certificate=False):
+	fields = list(_certificate_fields())
+	if not include_certificate and "ssh_certificate" in fields:
+		fields.remove("ssh_certificate")
+	return _compact(message, fields)
 
 
 def _result(data, kwargs, fields=None):
@@ -408,7 +427,9 @@ def handle_fc_get_bench_ssh_certificate(**kwargs) -> str:
 		if not bench:
 			return json.dumps({"success": False, "error": "bench is required"})
 		data = _make_fc_request("POST", "press.api.bench.certificate", json_data={"name": bench})
-		return _result(data, kwargs, fields=("name", "valid_until", "certificate_type", "group", "user_ssh_key"))
+		if kwargs.get("full") or kwargs.get("debug"):
+			return _success(_message(data))
+		return _success(_compact_certificate(_message(data)))
 	except Exception as e:
 		return _failure("Get Bench SSH Certificate", e)
 
@@ -419,6 +440,102 @@ def handle_fc_generate_bench_ssh_certificate(**kwargs) -> str:
 		if not bench:
 			return json.dumps({"success": False, "error": "bench is required"})
 		data = _make_fc_request("POST", "press.api.bench.generate_certificate", json_data={"name": bench})
-		return _result(data, kwargs, fields=("name", "valid_until", "certificate_type", "group", "user_ssh_key"))
+		if kwargs.get("full") or kwargs.get("debug"):
+			return _success(_message(data))
+		return _success(_compact_certificate(_message(data)))
 	except Exception as e:
 		return _failure("Generate Bench SSH Certificate", e)
+
+
+def _get_or_generate_certificate(bench: str, *, generate: bool) -> dict:
+	endpoint = "press.api.bench.generate_certificate" if generate else "press.api.bench.certificate"
+	data = _make_fc_request("POST", endpoint, json_data={"name": bench})
+	message = _message(data)
+	if not message and not generate:
+		data = _make_fc_request("POST", "press.api.bench.generate_certificate", json_data={"name": bench})
+		message = _message(data)
+	if not isinstance(message, dict) or not message.get("ssh_certificate"):
+		frappe.throw(
+			"Frappe Cloud did not return an SSH certificate for this bench. "
+			"Ensure SSH access is enabled, a default SSH key is configured, and the bench supports SSH proxy access.",
+			frappe.ValidationError,
+		)
+	return message
+
+
+def _public_key_from_private_key(private_key: str, passphrase: str | None = None) -> str:
+	key = load_private_key_with_optional_certificate(private_key, passphrase)
+	return f"{key.get_name()} {key.get_base64()}"
+
+
+def handle_fc_provision_ssh_connection(**kwargs) -> str:
+	"""Create/update a Huf SSH Connection for a Frappe Cloud bench certificate."""
+	try:
+		if error := _required(kwargs, "bench", "host", "username", "private_key"):
+			return json.dumps({"success": False, "error": error})
+
+		bench = kwargs["bench"]
+		private_key = kwargs["private_key"]
+		passphrase = kwargs.get("private_key_passphrase")
+		certificate = kwargs.get("ssh_certificate")
+		certificate_doc = {}
+		if not certificate:
+			certificate_doc = _get_or_generate_certificate(bench, generate=bool(kwargs.get("generate_certificate")))
+			certificate = certificate_doc["ssh_certificate"]
+		else:
+			certificate_doc = {
+				"name": kwargs.get("certificate_name"),
+				"valid_until": kwargs.get("valid_until"),
+				"group": bench,
+			}
+
+		load_private_key_with_optional_certificate(private_key, passphrase, certificate)
+		display_name = kwargs.get("display_name") or f"Frappe Cloud {bench}"
+		connection_name = kwargs.get("connection") or frappe.db.get_value(
+			"SSH Connection", {"display_name": display_name}, "name"
+		)
+		payload = {
+			"doctype": "SSH Connection",
+			"display_name": display_name,
+			"enabled": 0 if kwargs.get("enabled") is None else int(bool(kwargs.get("enabled"))),
+			"host": kwargs["host"],
+			"port": int(kwargs.get("port") or 22),
+			"username": kwargs["username"],
+			"auth_method": "Private Key",
+			"private_key": private_key,
+			"private_key_passphrase": passphrase or "",
+			"ssh_certificate": certificate,
+			"frappe_cloud_bench": bench,
+			"frappe_cloud_certificate": certificate_doc.get("name") or "",
+			"frappe_cloud_certificate_valid_until": certificate_doc.get("valid_until"),
+		}
+		if connection_name:
+			doc = frappe.get_doc("SSH Connection", connection_name)
+			for key, value in payload.items():
+				if key != "doctype":
+					setattr(doc, key, value)
+			doc.save(ignore_permissions=True)
+			action = "updated"
+		else:
+			doc = frappe.get_doc(payload)
+			doc.insert(ignore_permissions=True)
+			action = "created"
+
+		result = {
+			"name": doc.name,
+			"action": action,
+			"enabled": bool(doc.enabled),
+			"host": doc.host,
+			"port": int(doc.port or 22),
+			"username": doc.username,
+			"bench": bench,
+			"certificate": certificate_doc.get("name"),
+			"valid_until": certificate_doc.get("valid_until"),
+			"public_key": _public_key_from_private_key(private_key, passphrase),
+			"next_step": "Enroll the host key, enable the connection, then allowlist it on an agent before running SSH commands.",
+		}
+		if kwargs.get("full") or kwargs.get("debug"):
+			result["certificate_doc"] = certificate_doc
+		return _success(result)
+	except Exception as e:
+		return _failure("Provision SSH Connection", e)

@@ -129,6 +129,21 @@ class TestSSHConnection(unittest.TestCase):
 		reloaded = frappe.get_doc("SSH Connection", doc.name)
 		self.assertEqual(reloaded.get_password("password"), "secret-pass")
 
+	def test_blank_certificate_edit_keeps_existing_secret(self):
+		doc = self._make_connection(
+			auth_method="Private Key",
+			password="",
+			private_key="PRIVATE",
+			ssh_certificate="CERT",
+		)
+		self.assertEqual(doc.get_password("ssh_certificate"), "CERT")
+
+		doc.ssh_certificate = ""
+		doc.save(ignore_permissions=True)
+
+		reloaded = frappe.get_doc("SSH Connection", doc.name)
+		self.assertEqual(reloaded.get_password("ssh_certificate"), "CERT")
+
 	@patch("huf.huf.doctype.ssh_connection.ssh_connection._open_transport")
 	def test_test_connection_reports_success_and_fingerprint(self, mock_open_transport):
 		doc = self._make_connection()
@@ -172,6 +187,29 @@ class TestSSHConnection(unittest.TestCase):
 		reloaded = frappe.get_doc("SSH Connection", doc.name)
 		self.assertEqual(reloaded.auth_method, "Private Key")
 		self.assertTrue(reloaded.key_rotated_on)
+
+	@patch("huf.huf.doctype.ssh_connection.ssh_connection.load_private_key_with_optional_certificate")
+	def test_private_key_auth_loads_certificate(self, mock_load_key):
+		doc = self._make_connection(
+			auth_method="Private Key",
+			password="",
+			private_key="PRIVATE",
+			ssh_certificate="CERT",
+		)
+		transport = unittest.mock.Mock()
+		transport.get_remote_server_key.return_value.asbytes.return_value = b"server-key"
+		transport.get_remote_server_key.return_value.get_name.return_value = "ssh-ed25519"
+		transport.is_authenticated.return_value = True
+
+		with patch("huf.huf.doctype.ssh_connection.ssh_connection.socket.create_connection", return_value=unittest.mock.Mock()), \
+				patch("huf.huf.doctype.ssh_connection.ssh_connection.paramiko.Transport", return_value=transport):
+			result = test_ssh_connection(doc.name)
+
+		self.assertTrue(result["success"])
+		args = mock_load_key.call_args.args
+		self.assertEqual(args[0], "PRIVATE")
+		self.assertIsNone(args[1])
+		self.assertEqual(args[2], "CERT")
 
 
 if __name__ == "__main__":

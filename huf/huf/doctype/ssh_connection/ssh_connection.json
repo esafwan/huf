@@ -17,6 +17,7 @@
   "password",
   "private_key",
   "private_key_passphrase",
+  "ssh_certificate",
   "host_key_section",
   "host_key_verification",
   "host_key_fingerprint",
@@ -28,7 +29,11 @@
   "last_tested_on",
   "last_test_status",
   "key_rotated_on",
-  "last_error"
+  "last_error",
+  "frappe_cloud_section",
+  "frappe_cloud_bench",
+  "frappe_cloud_certificate",
+  "frappe_cloud_certificate_valid_until"
  ],
  "fields": [
   {
@@ -102,6 +107,13 @@
    "label": "Private Key Passphrase"
   },
   {
+   "depends_on": "eval:doc.auth_method === 'Private Key'",
+   "description": "Optional OpenSSH public certificate paired with the private key, for certificate-based hosts such as Frappe Cloud benches.",
+   "fieldname": "ssh_certificate",
+   "fieldtype": "Password",
+   "label": "SSH Certificate"
+  },
+  {
    "fieldname": "host_key_section",
    "fieldtype": "Section Break",
    "label": "Host Key"
@@ -170,6 +182,30 @@
    "fieldname": "last_error",
    "fieldtype": "Small Text",
    "label": "Last Error",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "frappe_cloud_section",
+   "fieldtype": "Section Break",
+   "label": "Frappe Cloud"
+  },
+  {
+   "fieldname": "frappe_cloud_bench",
+   "fieldtype": "Data",
+   "label": "Frappe Cloud Bench",
+   "read_only": 1
+  },
+  {
+   "fieldname": "frappe_cloud_certificate",
+   "fieldtype": "Data",
+   "label": "Frappe Cloud Certificate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "frappe_cloud_certificate_valid_until",
+   "fieldtype": "Datetime",
+   "label": "Frappe Cloud Certificate Valid Until",
    "read_only": 1
   }
  ],
