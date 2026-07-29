@@ -201,63 +201,63 @@ export function MemoryPolicyFields({ form, isNew, agents, knowledgeSources }: Me
           <CardDescription>Control how new memory records are created and approved.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
-          <div className="grid gap-6 sm:grid-cols-2">
-            <FormField
-              control={form.control}
-              name="capture_mode"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Capture Mode</FormLabel>
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {memoryCaptureModes.map((mode) => (
-                        <SelectItem key={mode} value={mode}>
-                          {mode}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormDescription>
-                    <span className="block"><strong>Manual</strong> — only explicit user or tool-call writes create memory.</span>
-                    <span className="block"><strong>Agent Suggested</strong> — the agent proposes memory records for approval.</span>
-                    <span className="block"><strong>Automatic</strong> — memory is extracted from conversations in the background.</span>
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="learning_agent"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Learning Agent</FormLabel>
+          <FormField
+            control={form.control}
+            name="capture_mode"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Capture Mode</FormLabel>
+                <Select value={field.value} onValueChange={field.onChange}>
                   <FormControl>
-                    <Combobox
-                      options={agentOptions}
-                      value={field.value}
-                      onValueChange={(v) => field.onChange(v || undefined)}
-                      placeholder="Use the conversation's agent"
-                      searchPlaceholder="Search agents..."
-                      emptyText="No agents found."
-                      linkTo={linkRoutes.agent}
-                    />
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
                   </FormControl>
-                  <FormDescription>
-                    Optional dedicated agent that runs background memory extraction, instead of the
-                    conversation's own agent.
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
+                  <SelectContent>
+                    {memoryCaptureModes.map((mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {mode}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormDescription>
+                  <span className="block"><strong>Manual</strong> — only explicit user or tool-call writes create memory.</span>
+                  <span className="block"><strong>Agent Suggested</strong> — a background job proposes memory records after each run; they always land as Draft for approval.</span>
+                  <span className="block"><strong>Automatic</strong> — same background extraction, but records follow this policy's normal Approval Required / Default Status handling.</span>
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="learning_agent"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Learning Agent</FormLabel>
+                <FormControl>
+                  <Combobox
+                    options={agentOptions}
+                    value={field.value}
+                    onValueChange={(v) => field.onChange(v || undefined)}
+                    placeholder="Use the conversation's agent"
+                    searchPlaceholder="Search agents..."
+                    emptyText="No agents found."
+                    linkTo={linkRoutes.agent}
+                  />
+                </FormControl>
+                <FormDescription>
+                  Optional dedicated agent that runs background memory extraction (used when
+                  Capture Mode is Agent Suggested or Automatic), instead of the conversation's own
+                  agent. Lets extraction run on a cheap model without touching the main agent's
+                  context or budget.
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
           <SwitchField
             form={form}
