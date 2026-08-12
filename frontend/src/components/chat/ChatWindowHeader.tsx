@@ -11,6 +11,7 @@ import { getAgent } from "@/services/agentApi";
 import type { AgentDoc } from "@/types/agent.types";
 import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { ConversationDataPanel } from "@/components/conversation/ConversationDataPanel";
+import { ChatContextMeter } from "./ChatContextMeter";
 
 interface ChatWindowHeaderProps {
     chatId?: string | null;
@@ -170,6 +171,7 @@ export function ChatWindowHeader({
                 </div>
             </div>
             <div className="flex items-center gap-2">
+                {chatId && <ChatContextMeter chatId={chatId} />}
                 {chatId && agent.enable_conversation_data === 1 && (
                     <ConversationDataPanel
                         conversationId={chatId}

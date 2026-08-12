@@ -722,6 +722,31 @@ export async function getAgentMessageIdForRun(agentRunId: string): Promise<strin
 }
 
 /**
+ * Most recent completed agent turn's Agent Run id for a conversation, for the
+ * chat-header context meter. Skips messages with no agent_run (e.g. tool-only
+ * status rows).
+ */
+export async function getLatestAgentRunId(conversationId: string): Promise<string | undefined> {
+  try {
+    const messages = await db.getDocList(doctype['Agent Message'], {
+      fields: ['name', 'agent_run'],
+      filters: [
+        ['conversation', '=', conversationId],
+        ['is_agent_message', '=', 1],
+        ['agent_run', '!=', ''],
+      ],
+      orderBy: { field: 'creation', order: 'desc' },
+      limit: 1,
+    });
+
+    const first = (messages as Array<{ agent_run?: string }>)[0];
+    return first?.agent_run || undefined;
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching latest agent run for conversation');
+  }
+}
+
+/**
  * Response of huf.ai.agent_integration.get_agent_run_status.
  * Statuses match the Agent Run doctype Select options.
  */
