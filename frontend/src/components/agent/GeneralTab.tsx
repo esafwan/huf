@@ -466,7 +466,7 @@ We generally recommend altering this or temperature but not both.`}
                 <div className="space-y-0.5">
                   <FormLabel className="text-base">Enable prompt caching</FormLabel>
                   <FormDescription>
-                    Enable prompt caching to cache repeated prompt content and reduce token costs. Only works with supported providers (OpenAI, Anthropic, Bedrock, Deepseek).
+                    Reuse repeated prompt content across requests to cut token costs. Support and behaviour depend on the selected provider and model &mdash; the note below reflects the current selection.
                   </FormDescription>
                 </div>
                 <FormControl>
@@ -493,7 +493,13 @@ We generally recommend altering this or temperature but not both.`}
             </Alert>
           )}
 
-          {watchEnablePromptCaching && (
+          {watchEnablePromptCaching && cacheStatus?.supported && cacheStatus.style === 'automatic' && (
+            <p className="text-[0.8rem] text-muted-foreground sm:col-span-2">
+              Caching is automatic for this provider &mdash; no configuration needed.
+            </p>
+          )}
+
+          {watchEnablePromptCaching && cacheStatus?.style === 'explicit' && (
             <FormField
               control={form.control}
               name="cache_control_type"
@@ -507,12 +513,11 @@ We generally recommend altering this or temperature but not both.`}
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      <SelectItem value="auto">Auto</SelectItem>
                       <SelectItem value="ephemeral">Ephemeral</SelectItem>
                     </SelectContent>
                   </Select>
                   <FormDescription>
-                    Cache control type: &apos;ephemeral&apos; for Anthropic (charges for cache writes), &apos;auto&apos; for OpenAI/Deepseek (automatic caching).
+                    Anthropic bills cache writes at about 1.25x the normal input rate and cache reads at about 0.1x, so caching pays off whenever the cached prefix is reused.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -549,7 +554,7 @@ We generally recommend altering this or temperature but not both.`}
                   <div className="space-y-0.5">
                     <FormLabel className="text-base">Cache conversation history</FormLabel>
                     <FormDescription>
-                      Cache conversation history messages to reduce token usage in multi-turn conversations.
+                      Cache conversation history to reduce token usage in multi-turn conversations. This also caches the current message.
                     </FormDescription>
                   </div>
                   <FormControl>

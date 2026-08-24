@@ -26,7 +26,7 @@ import litellm
 from litellm import InternalServerError, RateLimitError, APIError, BadRequestError, ContextWindowExceededError
 from litellm.utils import trim_messages
 from huf.ai.tool_serializer import serialize_tools
-from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
+from huf.ai.prompt_cache_policy import CacheStyle, CachePolicy, resolve_style, supports_caching, normalize_cache_control_type
 from huf.ai.transaction import transaction_checkpoint
 from huf.ai.cost_calculator import calculate_cost
 from huf.ai.conversation_manager import repair_message_sequence
@@ -172,7 +172,7 @@ def _build_text_content(text: str, provider_name: str, cache_enabled: bool, cach
     if not cache_enabled:
         return text
 
-    if provider_name == "anthropic":
+    if resolve_style(provider_name) is CacheStyle.EXPLICIT:
         return [{"type": "text", "text": text, "cache_control": {"type": cache_control_type}}]
 
     return [{"type": "text", "text": text}]
@@ -202,12 +202,12 @@ def _format_conversation_history(
         last_block = content_copy[-1]
         if isinstance(last_block, dict):
             last_block_copy = dict(last_block)
-            if provider_name == "anthropic":
+            if resolve_style(provider_name) is CacheStyle.EXPLICIT:
                 last_block_copy["cache_control"] = {"type": cache_control_type}
             content_copy[-1] = last_block_copy
         last_msg["content"] = content_copy
     elif content is None or content == "":
-        if provider_name == "anthropic":
+        if resolve_style(provider_name) is CacheStyle.EXPLICIT:
             last_msg["content"] = [{"type": "text", "text": "", "cache_control": {"type": cache_control_type}}]
 
     formatted[-1] = last_msg
@@ -298,12 +298,17 @@ def _resolve_cache_config(agent_doc, context, is_local_llm, enhanced_prompt, mod
         # Local providers (Ollama/LM Studio) do not support prompt-caching cache_control blocks.
         enable_prompt_caching = False
 
-    # Check if model supports prompt caching
+    # Check if model supports prompt caching. Keyed on the LiteLLM prefix (the first path
+    # segment of the normalized model string), not the raw Frappe provider name — that was
+    # the bug: the old capability check declared a provider param and never used it, so a
+    # Bedrock Claude model (provider_prefix "bedrock") was never distinguished from Vertex or
+    # anything else and silently reported "supported" or "unsupported" without regard to style.
+    provider_prefix = (normalized_model or "").split("/")[0]
     model_supports_caching = False
     cache_skipped_unsupported_model = False
     if enable_prompt_caching:
         try:
-            model_supports_caching = model_supports_prompt_caching(model, provider)
+            model_supports_caching = supports_caching(model, provider_prefix)
             if not model_supports_caching:
                 cache_skipped_unsupported_model = True
         except (ImportError, AttributeError, ValueError, TypeError, RuntimeError):
@@ -314,6 +319,10 @@ def _resolve_cache_config(agent_doc, context, is_local_llm, enhanced_prompt, mod
                 message=f"Failed to check prompt caching support for model {normalized_model}",
                 title="LiteLLM Prompt Caching"
             )
+
+    cache_style = resolve_style(provider_prefix)
+    if enable_prompt_caching and model_supports_caching:
+        cache_control_type = normalize_cache_control_type(cache_style, cache_control_type) or "ephemeral"
 
     if not isinstance(dynamic_suffix, str):
         dynamic_suffix = enhanced_prompt
@@ -344,11 +353,32 @@ def _build_cached_messages(agent, cache_cfg, context, provider_name):
     model_supports_caching = cache_cfg["model_supports_caching"]
     cache_control_type = cache_cfg["cache_control_type"]
 
+    # Bedrock (and any other EXPLICIT-style provider) allows at most
+    # CachePolicy.MAX_CHECKPOINTS cache_control markers per request. Up to four candidate
+    # markers can be emitted below (static_prefix, instructions, history, user turn); track how
+    # many are actually about to be attached and, once the ceiling is hit, degrade by dropping
+    # the marker (not the content) rather than letting the request fail at the provider API.
+    checkpoint_budget = CachePolicy.MAX_CHECKPOINTS if resolve_style(provider_name) is CacheStyle.EXPLICIT else None
+
+    def _gate(wants_marker: bool, label: str) -> bool:
+        nonlocal checkpoint_budget
+        if not wants_marker or checkpoint_budget is None:
+            return wants_marker
+        if checkpoint_budget <= 0:
+            logger.warning(
+                f"Prompt caching: dropping '{label}' cache_control marker; "
+                f"MAX_CHECKPOINTS ({CachePolicy.MAX_CHECKPOINTS}) already reached for this request."
+            )
+            return False
+        checkpoint_budget -= 1
+        return True
+
     messages = []
 
     if cache_cfg["static_prefix"]:
-        static_cache_enabled = (
-            enable_prompt_caching and model_supports_caching and cache_cfg["cache_static_prefix"]
+        static_cache_enabled = _gate(
+            enable_prompt_caching and model_supports_caching and cache_cfg["cache_static_prefix"],
+            "static_prefix",
         )
         messages.append(
             {
@@ -360,8 +390,9 @@ def _build_cached_messages(agent, cache_cfg, context, provider_name):
         )
 
     if agent.instructions:
-        system_cache_enabled = (
-            enable_prompt_caching and model_supports_caching and cache_cfg["cache_system_message"]
+        system_cache_enabled = _gate(
+            enable_prompt_caching and model_supports_caching and cache_cfg["cache_system_message"],
+            "instructions",
         )
         system_content = _build_text_content(
             agent.instructions, provider_name, system_cache_enabled, cache_control_type
@@ -370,8 +401,9 @@ def _build_cached_messages(agent, cache_cfg, context, provider_name):
 
     # Insert Conversation History if available
     if context and context.get("conversation_history"):
-        history_cache_enabled = (
-            enable_prompt_caching and model_supports_caching and cache_cfg["cache_conversation_history"]
+        history_cache_enabled = _gate(
+            enable_prompt_caching and model_supports_caching and cache_cfg["cache_conversation_history"],
+            "history",
         )
         messages.extend(
             _format_conversation_history(
@@ -387,10 +419,14 @@ def _build_cached_messages(agent, cache_cfg, context, provider_name):
     if isinstance(cache_cfg["cache_dynamic_content_override"], bool):
         cache_dynamic_content = cache_cfg["cache_dynamic_content_override"]
 
+    user_cache_enabled = _gate(
+        enable_prompt_caching and model_supports_caching and cache_dynamic_content,
+        "user_turn",
+    )
     user_content = _build_text_content(
         cache_cfg["dynamic_suffix"],
         provider_name,
-        enable_prompt_caching and model_supports_caching and cache_dynamic_content,
+        user_cache_enabled,
         cache_control_type,
     )
 
