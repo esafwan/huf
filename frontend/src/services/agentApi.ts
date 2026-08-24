@@ -1014,10 +1014,15 @@ export async function getAgentModels(
   }
 }
 
+export type CacheStyle = 'explicit' | 'automatic' | 'unsupported';
+
 export interface CacheableModelsResponse {
   supported: boolean;
   alternatives: string[];
+  style: CacheStyle;
 }
+
+const VALID_CACHE_STYLES: CacheStyle[] = ['explicit', 'automatic', 'unsupported'];
 
 /**
  * Check if a provider/model combination supports prompt caching
@@ -1027,7 +1032,7 @@ export async function checkCacheableModels(
   model?: string
 ): Promise<CacheableModelsResponse> {
   if (!provider) {
-    return { supported: false, alternatives: [] };
+    return { supported: false, alternatives: [], style: 'unsupported' };
   }
   try {
     const response = await call.get('huf.huf.doctype.agent.agent.get_cacheable_models', {
@@ -1035,11 +1040,13 @@ export async function checkCacheableModels(
       model: model || undefined,
     });
     const data = response?.message || response;
+    const style: CacheStyle = VALID_CACHE_STYLES.includes(data?.style) ? data.style : 'unsupported';
     return {
       supported: Boolean(data?.supported),
       alternatives: Array.isArray(data?.alternatives) ? data.alternatives : [],
+      style,
     };
   } catch {
-    return { supported: false, alternatives: [] };
+    return { supported: false, alternatives: [], style: 'unsupported' };
   }
 }

@@ -11,7 +11,7 @@ from frappe.utils import now_datetime
 from huf.ai.agent_integration import run_agent_sync 
 import random
 
-from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
+from huf.ai import prompt_cache_policy
 
 from huf.ai.orchestration.planning import run_planning
 from huf.ai.orchestration.orchestrator import parse_plan_steps, create_orchestration
@@ -62,12 +62,48 @@ def get_permission_query_conditions(user):
     return conditions
 
 
-def _check_model_supports_caching(model_name: str, provider_name: str) -> bool:
-    """Thin wrapper — delegates to the shared capabilities module."""
-    return model_supports_prompt_caching(model_name, provider_name)
+_BRAND_UNSET = object()  # sentinel: distinguishes "not passed" from a real brand of None
+
+
+def _get_provider_brand(provider_doc_name: str) -> str | None:
+    """Fetch a provider's brand once. Split out so callers that resolve prefixes for
+    many models on the same provider can hoist this DB read out of their loop."""
+    if not provider_doc_name:
+        return None
+    return frappe.db.get_value("AI Provider", provider_doc_name, "provider_brand")
+
+
+def _resolve_litellm_prefix(model_name: str, provider_doc_name: str, brand=_BRAND_UNSET) -> str:
+    """Derive the LiteLLM prefix (e.g. "anthropic", "bedrock") for a model/provider pair.
+
+    Mirrors huf.ai.providers.litellm._normalize_model_name's own prefix derivation so
+    prompt_cache_policy is keyed on the same prefix the request path actually uses — NOT
+    the Frappe "AI Provider" doc name/provider_name field. Local (function-level) import
+    to avoid pulling the (heavy, and potentially cyclic) litellm provider module in at
+    Agent doctype import time.
+    """
+    if not model_name or not provider_doc_name:
+        return ""
+
+    from huf.ai.providers.litellm import _normalize_model_name
+
+    if brand is _BRAND_UNSET:
+        brand = _get_provider_brand(provider_doc_name)
+    normalized = _normalize_model_name(model_name, provider_doc_name, brand=brand)
+    return normalized.split("/")[0] if "/" in normalized else ""
+
+
+def _check_model_supports_caching(model_name: str, provider_doc_name: str, brand=_BRAND_UNSET) -> bool:
+    """Delegates to prompt_cache_policy, keyed on the derived LiteLLM prefix.
+
+    ``provider_doc_name`` is the "AI Provider" Link value (doc name), not a free-text
+    label — it is used to look up ``provider_brand`` and to derive the LiteLLM prefix.
+    """
+    provider_prefix = _resolve_litellm_prefix(model_name, provider_doc_name, brand=brand)
+    return prompt_cache_policy.supports_caching(model_name, provider_prefix)
 
 def _get_cacheable_models_for_provider(
-    provider_doc_name: str, provider_name: str, exclude_model: str = None
+    provider_doc_name: str, exclude_model: str = None
 ) -> list:
     all_models = frappe.get_all(
         "AI Model",
@@ -75,12 +111,16 @@ def _get_cacheable_models_for_provider(
         fields=["name", "model_name"],
     )
 
+    # Read the provider's brand once rather than once per model: this loop can run
+    # over every model on a provider, and the brand is invariant across them.
+    brand = _get_provider_brand(provider_doc_name)
+
     cacheable = []
     for m in all_models:
         mn = m.get("model_name") or m.get("name")
         if exclude_model and mn == exclude_model:
             continue
-        if _check_model_supports_caching(mn, provider_name):
+        if _check_model_supports_caching(mn, provider_doc_name, brand=brand):
             cacheable.append(mn)
 
     return cacheable
@@ -89,25 +129,33 @@ def _get_cacheable_models_for_provider(
 @frappe.whitelist()
 def get_cacheable_models(provider: str, model: str = None) -> dict:
     if not provider:
-        return {"supported": False, "alternatives": []}
+        return {"supported": False, "alternatives": [], "style": prompt_cache_policy.CacheStyle.UNSUPPORTED.value}
 
     model_name = None
     if model:
         model_name = frappe.db.get_value("AI Model", model, "model_name") or model
 
-    provider_name = frappe.db.get_value("AI Provider", provider, "provider_name") or provider
+    # A provider's cache style is a property of the provider, not of the model, so
+    # resolve it even when no model is selected yet (using a placeholder purely to
+    # drive prefix normalization).
+    provider_prefix = _resolve_litellm_prefix(model_name or "_", provider)
+    style = prompt_cache_policy.resolve_style(provider_prefix)
 
     supported = False
     if model_name:
-        supported = _check_model_supports_caching(model_name, provider_name)
+        supported = prompt_cache_policy.supports_caching(model_name, provider_prefix)
 
-    alternatives = _get_cacheable_models_for_provider(
-        provider_doc_name=provider,
-        provider_name=provider_name,
-        exclude_model=model_name,
-    )
+    # Alternatives are only ever rendered by the UI when the selected model is
+    # unsupported, and computing them requires a pricing lookup per model on the
+    # provider — skip that work entirely when the selected model already qualifies.
+    alternatives = []
+    if not supported:
+        alternatives = _get_cacheable_models_for_provider(
+            provider_doc_name=provider,
+            exclude_model=model_name,
+        )
 
-    return {"supported": supported, "alternatives": alternatives}
+    return {"supported": supported, "alternatives": alternatives, "style": style.value}
 
 class Agent(Document):
     def validate(self):
@@ -121,6 +169,7 @@ class Agent(Document):
 
         # Validate prompt caching configuration
         if self.enable_prompt_caching:
+            self._normalize_cache_control_type()
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
@@ -364,6 +413,28 @@ class Agent(Document):
                     title=_("Invalid Model Capability"),
                 )
 
+    def _normalize_cache_control_type(self):
+        """Coerce ``cache_control_type`` to a valid Select option before validation.
+
+        The doctype field is a Select with options "ephemeral\\nauto", default
+        "ephemeral". EXPLICIT-style providers (Anthropic, Bedrock) only ever accept
+        "ephemeral" on the wire, so "auto" is silently coerced rather than rejected —
+        existing saved agents may already hold "auto" and a hard `frappe.throw` here
+        would make them unsaveable. AUTOMATIC/UNSUPPORTED providers never emit a
+        cache_control marker at all, so `normalize_cache_control_type` returns None
+        for them; that must never persist as an empty Select value (the historical
+        bug was the frontend saving ""), so it falls back to "ephemeral" too.
+        """
+        style = prompt_cache_policy.CacheStyle.UNSUPPORTED
+        if self.model and self.provider:
+            model_doc = frappe.get_doc("AI Model", self.model)
+            model_name = model_doc.model_name or model_doc.name
+            provider_prefix = _resolve_litellm_prefix(model_name, self.provider)
+            style = prompt_cache_policy.resolve_style(provider_prefix)
+
+        normalized = prompt_cache_policy.normalize_cache_control_type(style, self.cache_control_type)
+        self.cache_control_type = normalized or "ephemeral"
+
     def _validate_prompt_caching(self):
         if not self.model:
             frappe.throw(_("A model must be selected before enabling prompt caching."))
@@ -373,11 +444,10 @@ class Agent(Document):
             frappe.db.get_value("AI Provider", self.provider, "provider_name")
             or self.provider
         )
-        if _check_model_supports_caching(model_name, provider_name):
-            return  
+        if _check_model_supports_caching(model_name, self.provider):
+            return
         alternatives = _get_cacheable_models_for_provider(
             provider_doc_name=self.provider,
-            provider_name=provider_name,
             exclude_model=model_name,
         )
 

@@ -11,9 +11,11 @@ fused into the user message string before it reaches the provider call and
 cannot be recovered afterwards, so counting has to happen here, before that
 fusion, not downstream in providers/litellm.py.
 
-Breakpoint hashing mirrors the same three cache-control gates evaluated in
-providers/litellm.py (static prefix is a runtime/context option, not an
-Agent setting, so it is not reproduced here — see AGENTS.md notes on
+Breakpoint hashing mirrors the four cache-control gates evaluated via the
+shared prompt_cache_policy module: provider cache style (EXPLICIT/AUTOMATIC/
+UNSUPPORTED), enable_prompt_caching, cache_system_message, and
+cache_conversation_history (static prefix is a runtime/context option, not
+an Agent setting, so it is not reproduced here — see AGENTS.md notes on
 prompt_cache_options). Per-breakpoint cache-hit attribution is deliberately
 not attempted: providers report one aggregate cache_read count per run, not
 per-block hits, and a wrong per-block guess is worse than an honest gap.
@@ -42,7 +44,6 @@ import hashlib
 import frappe
 from litellm import token_counter
 
-from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 from huf.ai.providers.litellm import _normalize_model_name
 from huf.ai.tool_serializer import serialize_tools
 
@@ -192,7 +193,16 @@ def compute_prefix_breakpoints(agent_doc, agent, resolved_model, resolved_provid
         return []
 
     try:
-        if not model_supports_prompt_caching(resolved_model, resolved_provider):
+        from huf.ai.prompt_cache_policy import CacheStyle, resolve_style, supports_caching
+
+        normalized = _normalize_model_name(resolved_model, resolved_provider)
+        provider_prefix = normalized.split("/")[0] if normalized else ""
+        style = resolve_style(provider_prefix)
+
+        if style is not CacheStyle.EXPLICIT:
+            return []
+
+        if not supports_caching(resolved_model, provider_prefix):
             return []
     except Exception:
         return []
