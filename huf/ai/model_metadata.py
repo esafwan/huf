@@ -21,7 +21,7 @@ def _context_window_from_litellm(model_name, provider_name, provider_brand):
 
     Mirrors the normalisation used to price a run (``_normalize_model_name``,
     also used by ``context_segments.py``) and the segment-aware key matching
-    used by ``prompt_cache_capabilities.py`` to tolerate provider/vendor
+    used by ``prompt_cache_policy.py`` to tolerate provider/vendor
     prefixes in LiteLLM's key names (Azure, Vertex, Bedrock, ...).
 
     Returns an int, or ``None`` if the model can't be resolved. Never raises
