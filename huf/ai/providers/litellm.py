@@ -269,6 +269,139 @@ def _append_context_images_to_user_content(user_content, files: list):
     return user_content
 
 
+def _resolve_cache_config(agent_doc, context, is_local_llm, enhanced_prompt, model, provider, normalized_model):
+    """Resolve prompt-caching configuration shared by the sync and streaming completion paths.
+
+    Merges Agent DocType settings with any per-call overrides from ``context``, forces caching
+    off for local LLM providers, and checks whether the target model actually supports prompt
+    caching (which also determines ``cache_skipped_unsupported_model`` for usage reporting).
+    """
+    enable_prompt_caching = False
+    cache_control_type = "ephemeral"
+    cache_system_message = False
+    cache_conversation_history = False
+    prompt_cache_options = _get_prompt_cache_options(context)
+    static_prefix = (prompt_cache_options.get("static_prefix") or "").strip()
+    dynamic_suffix = prompt_cache_options.get("dynamic_suffix")
+    openai_prompt_cache_retention = prompt_cache_options.get("openai_prompt_cache_retention")
+    gemini_cached_content = prompt_cache_options.get("gemini_cached_content")
+    cache_static_prefix = bool(prompt_cache_options.get("cache_static_prefix", True))
+    cache_dynamic_content_override = prompt_cache_options.get("cache_dynamic_content")
+
+    if agent_doc:
+        enable_prompt_caching = bool(agent_doc.get("enable_prompt_caching", 0))
+        cache_control_type = agent_doc.get("cache_control_type") or "ephemeral"
+        cache_system_message = bool(agent_doc.get("cache_system_message", 0))
+        cache_conversation_history = bool(agent_doc.get("cache_conversation_history", 0))
+
+    if is_local_llm:
+        # Local providers (Ollama/LM Studio) do not support prompt-caching cache_control blocks.
+        enable_prompt_caching = False
+
+    # Check if model supports prompt caching
+    model_supports_caching = False
+    cache_skipped_unsupported_model = False
+    if enable_prompt_caching:
+        try:
+            model_supports_caching = model_supports_prompt_caching(model, provider)
+            if not model_supports_caching:
+                cache_skipped_unsupported_model = True
+        except (ImportError, AttributeError, ValueError, TypeError, RuntimeError):
+            # Prompt-caching check failed; disable caching and log for investigation.
+            model_supports_caching = False
+            cache_skipped_unsupported_model = True
+            frappe.log_error(
+                message=f"Failed to check prompt caching support for model {normalized_model}",
+                title="LiteLLM Prompt Caching"
+            )
+
+    if not isinstance(dynamic_suffix, str):
+        dynamic_suffix = enhanced_prompt
+
+    return {
+        "enable_prompt_caching": enable_prompt_caching,
+        "cache_control_type": cache_control_type,
+        "cache_system_message": cache_system_message,
+        "cache_conversation_history": cache_conversation_history,
+        "static_prefix": static_prefix,
+        "dynamic_suffix": dynamic_suffix,
+        "openai_prompt_cache_retention": openai_prompt_cache_retention,
+        "gemini_cached_content": gemini_cached_content,
+        "cache_static_prefix": cache_static_prefix,
+        "cache_dynamic_content_override": cache_dynamic_content_override,
+        "model_supports_caching": model_supports_caching,
+        "cache_skipped_unsupported_model": cache_skipped_unsupported_model,
+    }
+
+
+def _build_cached_messages(agent, cache_cfg, context, provider_name):
+    """Assemble the ``messages`` list (static prefix, instructions, history, user turn).
+
+    Applies cache_control segmentation per ``cache_cfg`` (as resolved by
+    ``_resolve_cache_config``) and appends any context images to the final user message.
+    """
+    enable_prompt_caching = cache_cfg["enable_prompt_caching"]
+    model_supports_caching = cache_cfg["model_supports_caching"]
+    cache_control_type = cache_cfg["cache_control_type"]
+
+    messages = []
+
+    if cache_cfg["static_prefix"]:
+        static_cache_enabled = (
+            enable_prompt_caching and model_supports_caching and cache_cfg["cache_static_prefix"]
+        )
+        messages.append(
+            {
+                "role": "system",
+                "content": _build_text_content(
+                    cache_cfg["static_prefix"], provider_name, static_cache_enabled, cache_control_type
+                ),
+            }
+        )
+
+    if agent.instructions:
+        system_cache_enabled = (
+            enable_prompt_caching and model_supports_caching and cache_cfg["cache_system_message"]
+        )
+        system_content = _build_text_content(
+            agent.instructions, provider_name, system_cache_enabled, cache_control_type
+        )
+        messages.append({"role": "system", "content": system_content})
+
+    # Insert Conversation History if available
+    if context and context.get("conversation_history"):
+        history_cache_enabled = (
+            enable_prompt_caching and model_supports_caching and cache_cfg["cache_conversation_history"]
+        )
+        messages.extend(
+            _format_conversation_history(
+                context["conversation_history"],
+                provider_name,
+                history_cache_enabled,
+                cache_control_type,
+            )
+        )
+
+    # Add user message with cache_control if conversation history caching is enabled
+    cache_dynamic_content = cache_cfg["cache_conversation_history"]
+    if isinstance(cache_cfg["cache_dynamic_content_override"], bool):
+        cache_dynamic_content = cache_cfg["cache_dynamic_content_override"]
+
+    user_content = _build_text_content(
+        cache_cfg["dynamic_suffix"],
+        provider_name,
+        enable_prompt_caching and model_supports_caching and cache_dynamic_content,
+        cache_control_type,
+    )
+
+    # Append images if any are passed in context (embedded as base64 data URIs)
+    if context and context.get("files"):
+        user_content = _append_context_images_to_user_content(user_content, context.get("files"))
+
+    messages.append({"role": "user", "content": user_content})
+    return messages
+
+
 async def _execute_tool_call(tool, args_json, context=None, tool_call_id=None):
     """Execute a tool call and return the result.
 
@@ -396,7 +529,6 @@ def _normalize_model_name(model: str, provider: str, brand: str = None) -> str:
         "anthropic": "anthropic",
         "google": "gemini",
         "gemini": "gemini",
-        "deepSeek": "deepSeek",
         "openrouter": "openrouter",
         "xai": "xai",  # Grok
         "grok": "xai",  # Alias
@@ -657,108 +789,21 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         is_local_llm = bool(provider_doc.get("is_local_llm", 0))
         api_base = _resolve_api_base(provider_doc)
 
-        # Check prompt caching configuration
-        enable_prompt_caching = False
-        cache_control_type = "ephemeral"
-        cache_system_message = False
-        cache_conversation_history = False
-        prompt_cache_options = _get_prompt_cache_options(context)
-        static_prefix = (prompt_cache_options.get("static_prefix") or "").strip()
-        dynamic_suffix = prompt_cache_options.get("dynamic_suffix")
-        openai_prompt_cache_retention = prompt_cache_options.get("openai_prompt_cache_retention")
-        gemini_cached_content = prompt_cache_options.get("gemini_cached_content")
-        cache_static_prefix = bool(prompt_cache_options.get("cache_static_prefix", True))
-        cache_dynamic_content_override = prompt_cache_options.get("cache_dynamic_content")
-
-        if agent_doc:
-            enable_prompt_caching = bool(agent_doc.get("enable_prompt_caching", 0))
-            cache_control_type = agent_doc.get("cache_control_type") or "ephemeral"
-            cache_system_message = bool(agent_doc.get("cache_system_message", 0))
-            cache_conversation_history = bool(agent_doc.get("cache_conversation_history", 0))
-
-        if is_local_llm:
-            # Local providers (Ollama/LM Studio) do not support prompt-caching cache_control blocks.
-            enable_prompt_caching = False
-
         max_context_chars = _get_agent_max_context_chars(agent_doc)
 
-        # Check if model supports prompt caching
-        model_supports_caching = False
-        cache_skipped_unsupported_model = False
-        if enable_prompt_caching:
-            try:
-                model_supports_caching = model_supports_prompt_caching(model, provider)
-                if not model_supports_caching:
-                    cache_skipped_unsupported_model = True
-            except (ImportError, AttributeError, ValueError, TypeError, RuntimeError):
-                # Prompt-caching check failed; disable caching and log for investigation.
-                model_supports_caching = False
-                cache_skipped_unsupported_model = True
-                frappe.log_error(
-                    f"Failed to check prompt caching support for model {normalized_model}",
-                    "LiteLLM Prompt Caching"
-                )
-
-        if not isinstance(dynamic_suffix, str):
-            dynamic_suffix = enhanced_prompt
+        # Check prompt caching configuration
+        cache_cfg = _resolve_cache_config(
+            agent_doc, context, is_local_llm, enhanced_prompt, model, provider, normalized_model
+        )
+        enable_prompt_caching = cache_cfg["enable_prompt_caching"]
+        openai_prompt_cache_retention = cache_cfg["openai_prompt_cache_retention"]
+        gemini_cached_content = cache_cfg["gemini_cached_content"]
+        model_supports_caching = cache_cfg["model_supports_caching"]
+        cache_skipped_unsupported_model = cache_cfg["cache_skipped_unsupported_model"]
 
         # Prepare messages with cache control/static-vs-dynamic segmentation
-        messages = []
         provider_name = normalized_model.split("/")[0]
-
-        if static_prefix:
-            static_cache_enabled = (
-                enable_prompt_caching and model_supports_caching and cache_static_prefix
-            )
-            messages.append(
-                {
-                    "role": "system",
-                    "content": _build_text_content(
-                        static_prefix, provider_name, static_cache_enabled, cache_control_type
-                    ),
-                }
-            )
-        
-        if agent.instructions:
-            system_cache_enabled = (
-                enable_prompt_caching and model_supports_caching and cache_system_message
-            )
-            system_content = _build_text_content(
-                agent.instructions, provider_name, system_cache_enabled, cache_control_type
-            )
-            messages.append({"role": "system", "content": system_content})
-        
-        # Insert Conversation History if available
-        if context and context.get("conversation_history"):
-            history_cache_enabled = (
-                enable_prompt_caching and model_supports_caching and cache_conversation_history
-            )
-            messages.extend(
-                _format_conversation_history(
-                    context["conversation_history"],
-                    provider_name,
-                    history_cache_enabled,
-                    cache_control_type,
-                )
-            )
-        
-        # Add user message with cache_control if conversation history caching is enabled
-        cache_dynamic_content = cache_conversation_history
-        if isinstance(cache_dynamic_content_override, bool):
-            cache_dynamic_content = cache_dynamic_content_override
-
-        user_content = _build_text_content(
-            dynamic_suffix,
-            provider_name,
-            enable_prompt_caching and model_supports_caching and cache_dynamic_content,
-            cache_control_type,
-        )
-        
-        # Append images if any are passed in context (embedded as base64 data URIs)
-        if context and context.get("files"):
-            user_content = _append_context_images_to_user_content(user_content, context.get("files"))
-        
-        messages.append({"role": "user", "content": user_content})
+        messages = _build_cached_messages(agent, cache_cfg, context, provider_name)
 
         # Convert tools
         tools = None
@@ -1377,104 +1422,18 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         api_base = _resolve_api_base(provider_doc)
 
         # Check prompt caching configuration
-        enable_prompt_caching = False
-        cache_control_type = "ephemeral"
-        cache_system_message = False
-        cache_conversation_history = False
-        prompt_cache_options = _get_prompt_cache_options(context)
-        static_prefix = (prompt_cache_options.get("static_prefix") or "").strip()
-        dynamic_suffix = prompt_cache_options.get("dynamic_suffix")
-        openai_prompt_cache_retention = prompt_cache_options.get("openai_prompt_cache_retention")
-        gemini_cached_content = prompt_cache_options.get("gemini_cached_content")
-        cache_static_prefix = bool(prompt_cache_options.get("cache_static_prefix", True))
-        cache_dynamic_content_override = prompt_cache_options.get("cache_dynamic_content")
-
-        if agent_doc:
-            enable_prompt_caching = bool(agent_doc.get("enable_prompt_caching", 0))
-            cache_control_type = agent_doc.get("cache_control_type") or "ephemeral"
-            cache_system_message = bool(agent_doc.get("cache_system_message", 0))
-            cache_conversation_history = bool(agent_doc.get("cache_conversation_history", 0))
-
-        if is_local_llm:
-            # Local providers (Ollama/LM Studio) do not support prompt-caching cache_control blocks.
-            enable_prompt_caching = False
-
-        # Check if model supports prompt caching
-        model_supports_caching = False
-        cache_skipped_unsupported_model = False
-        if enable_prompt_caching:
-            try:
-                model_supports_caching = model_supports_prompt_caching(model, provider)
-                if not model_supports_caching:
-                    cache_skipped_unsupported_model = True
-            except (ImportError, AttributeError, ValueError, TypeError, RuntimeError):
-                # Prompt-caching check failed; disable caching and log for investigation.
-                model_supports_caching = False
-                cache_skipped_unsupported_model = True
-                frappe.log_error(
-                    message=f"Failed to check prompt caching support for model {normalized_model}",
-                    title="LiteLLM Prompt Caching"
-                )
-
-        if not isinstance(dynamic_suffix, str):
-            dynamic_suffix = enhanced_prompt
+        cache_cfg = _resolve_cache_config(
+            agent_doc, context, is_local_llm, enhanced_prompt, model, provider, normalized_model
+        )
+        enable_prompt_caching = cache_cfg["enable_prompt_caching"]
+        openai_prompt_cache_retention = cache_cfg["openai_prompt_cache_retention"]
+        gemini_cached_content = cache_cfg["gemini_cached_content"]
+        model_supports_caching = cache_cfg["model_supports_caching"]
+        cache_skipped_unsupported_model = cache_cfg["cache_skipped_unsupported_model"]
 
         # Prepare messages with cache control/static-vs-dynamic segmentation
-        messages = []
         provider_name = normalized_model.split("/")[0]
-
-        if static_prefix:
-            static_cache_enabled = (
-                enable_prompt_caching and model_supports_caching and cache_static_prefix
-            )
-            messages.append(
-                {
-                    "role": "system",
-                    "content": _build_text_content(
-                        static_prefix, provider_name, static_cache_enabled, cache_control_type
-                    ),
-                }
-            )
-        
-        if agent.instructions:
-            system_cache_enabled = (
-                enable_prompt_caching and model_supports_caching and cache_system_message
-            )
-            system_content = _build_text_content(
-                agent.instructions, provider_name, system_cache_enabled, cache_control_type
-            )
-            messages.append({"role": "system", "content": system_content})
-        
-        # Insert Conversation History if available
-        if context and context.get("conversation_history"):
-            history_cache_enabled = (
-                enable_prompt_caching and model_supports_caching and cache_conversation_history
-            )
-            messages.extend(
-                _format_conversation_history(
-                    context["conversation_history"],
-                    provider_name,
-                    history_cache_enabled,
-                    cache_control_type,
-                )
-            )
-        
-        cache_dynamic_content = cache_conversation_history
-        if isinstance(cache_dynamic_content_override, bool):
-            cache_dynamic_content = cache_dynamic_content_override
-
-        user_content = _build_text_content(
-            dynamic_suffix,
-            provider_name,
-            enable_prompt_caching and model_supports_caching and cache_dynamic_content,
-            cache_control_type,
-        )
-        
-        # Append images if any are passed in context (embedded as base64 data URIs)
-        if context and context.get("files"):
-            user_content = _append_context_images_to_user_content(user_content, context.get("files"))
-        
-        messages.append({"role": "user", "content": user_content})
+        messages = _build_cached_messages(agent, cache_cfg, context, provider_name)
 
         # Convert tools to OpenAI format
         tools = None

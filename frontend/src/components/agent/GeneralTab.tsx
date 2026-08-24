@@ -59,13 +59,16 @@ export function GeneralTab({
       return;
     }
     let cancelled = false;
-    checkCacheableModels(watchProvider, watchModel).then((res) => {
-      if (!cancelled) {
-        setCacheStatus(res);
-      }
-    });
+    const timer = setTimeout(() => {
+      checkCacheableModels(watchProvider, watchModel).then((res) => {
+        if (!cancelled) {
+          setCacheStatus(res);
+        }
+      });
+    }, 300);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [watchEnablePromptCaching, watchProvider, watchModel]);
 
