@@ -135,6 +135,7 @@ interface AgentRunDetail extends AgentRunDoc {
   output_tokens?: number | null;
   cached_tokens?: number | null;
   cache_creation_tokens?: number | null;
+  cache_skipped_unsupported_model?: boolean | number | null;
   cost?: number | null;
   cost_source?: string | null;
   round_count?: number | null;
@@ -480,6 +481,12 @@ function AgentRunDetailPage() {
               <DefinitionRow label="Cost source" value={run.cost_source || 'Not available'} />
             </DefinitionColumn>
           </div>
+
+          {Boolean(run.cache_skipped_unsupported_model) && (
+            <div className="text-sm text-warning mt-3">
+              Prompt caching was requested but skipped — the selected model does not support it.
+            </div>
+          )}
         </div>
 
         {contextMetrics?.segment_tokens && (
