@@ -39,8 +39,6 @@ Two distinct measurement points, not one:
     defect this module now guards against.
 """
 
-import hashlib
-
 import frappe
 from litellm import token_counter
 
@@ -55,12 +53,6 @@ def _count(pricing_model, text):
         return token_counter(model=pricing_model, text=text)
     except Exception:
         return None
-
-
-def _hash_prefix(text):
-    if not text:
-        return None
-    return hashlib.sha256(text.encode("utf-8", errors="ignore")).hexdigest()[:16]
 
 
 def compute_segment_tokens(agent_doc, agent, resolved_model, resolved_provider, history, knowledge_context, prompt):
@@ -193,34 +185,16 @@ def compute_prefix_breakpoints(agent_doc, agent, resolved_model, resolved_provid
         return []
 
     try:
-        from huf.ai.prompt_cache_policy import CacheStyle, resolve_style, supports_caching
+        from huf.ai.prompt_cache_policy import resolve_policy
 
         normalized = _normalize_model_name(resolved_model, resolved_provider)
         provider_prefix = normalized.split("/")[0] if normalized else ""
-        style = resolve_style(provider_prefix)
+        policy = resolve_policy(resolved_model, provider_prefix, agent_doc)
 
-        if style is not CacheStyle.EXPLICIT:
-            return []
-
-        if not supports_caching(resolved_model, provider_prefix):
-            return []
+        instructions = getattr(agent, "instructions", None)
+        return policy.breakpoints(instructions, history)
     except Exception:
         return []
-
-    breakpoints = []
-
-    if agent_doc.get("cache_system_message") and getattr(agent, "instructions", None):
-        prefix_hash = _hash_prefix(agent.instructions)
-        if prefix_hash:
-            breakpoints.append({"marker": "instructions", "prefix_hash": prefix_hash})
-
-    if agent_doc.get("cache_conversation_history") and history:
-        last_content = history[-1].get("content") if isinstance(history[-1], dict) else None
-        prefix_hash = _hash_prefix(last_content if isinstance(last_content, str) else None)
-        if prefix_hash:
-            breakpoints.append({"marker": "history", "prefix_hash": prefix_hash})
-
-    return breakpoints
 
 
 def _extract_message_text(content):

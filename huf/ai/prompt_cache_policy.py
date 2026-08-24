@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 
 
@@ -252,59 +252,10 @@ class CachePolicy:
 
     style: CacheStyle
     enabled: bool
-    cache_control_type: str | None
     cache_system_message: bool
     cache_conversation_history: bool
-    supported: bool
-    skipped_unsupported_model: bool
 
     MAX_CHECKPOINTS = 4  # Bedrock allows at most 4 cache checkpoints per request.
-
-    _checkpoint_count: int = field(default=0, init=False, repr=False)
-
-    def decorate(self, text: str, *, marker: bool):
-        """Build provider-compatible message content, mirroring `_build_text_content`.
-
-        Returns the plain ``text`` string unless the policy is enabled and
-        ``marker`` is True. When those hold:
-
-          - EXPLICIT style: returns
-            ``[{"type": "text", "text": text, "cache_control": {"type": self.cache_control_type}}]``.
-          - AUTOMATIC style: returns ``[{"type": "text", "text": text}]`` — a
-            list with NO cache_control block. This mirrors today's
-            ``_build_text_content`` behaviour exactly: when
-            ``cache_enabled`` is True but the provider isn't Anthropic, it
-            still wraps content in the list shape (some providers expect
-            content parts, not a bare string, once multi-part formatting is
-            in play) but omits the marker, since AUTOMATIC providers accept
-            no such marker at all.
-          - UNSUPPORTED: never enabled, so this branch is unreachable in
-            practice, but returns the plain string for safety.
-        """
-        if not marker or not self.enabled:
-            return text
-
-        if self.style is CacheStyle.EXPLICIT:
-            self._register_checkpoint()
-            return [{"type": "text", "text": text, "cache_control": {"type": self.cache_control_type}}]
-
-        if self.style is CacheStyle.AUTOMATIC:
-            return [{"type": "text", "text": text}]
-
-        return text
-
-    def _register_checkpoint(self) -> None:
-        self._checkpoint_count += 1
-        if self._checkpoint_count > self.MAX_CHECKPOINTS:
-            raise ValueError(
-                f"prompt_cache_policy: exceeded MAX_CHECKPOINTS ({self.MAX_CHECKPOINTS}); "
-                "Bedrock allows at most 4 cache checkpoints per request. A 5th breakpoint "
-                "must fail here, in our code, rather than as an opaque provider API error."
-            )
-
-    @property
-    def checkpoint_count(self) -> int:
-        return self._checkpoint_count
 
     def breakpoints(self, instructions: str | None, history: list | None) -> list[dict]:
         """Fingerprint the cache-control breakpoints this policy would gate.
@@ -351,8 +302,8 @@ def resolve_policy(
     ``agent_doc`` is expected to be a Frappe-doc-like object supporting
     ``.get(key, default)`` (a real Document, a `_dict`, or a plain dict all
     satisfy this) — e.g. the Agent doctype instance, exposing
-    ``enable_prompt_caching``, ``cache_control_type``,
-    ``cache_system_message``, and ``cache_conversation_history``.
+    ``enable_prompt_caching``, ``cache_system_message``, and
+    ``cache_conversation_history``.
 
     Local LLM providers (Ollama, LM Studio) never support cache_control
     blocks, so ``is_local_llm=True`` forces ``enabled`` False regardless of
@@ -364,21 +315,13 @@ def resolve_policy(
     agent_wants_caching = bool(agent_doc.get("enable_prompt_caching", 0)) if agent_doc else False
     cache_system_message = bool(agent_doc.get("cache_system_message", 0)) if agent_doc else False
     cache_conversation_history = bool(agent_doc.get("cache_conversation_history", 0)) if agent_doc else False
-    requested_cache_control_type = agent_doc.get("cache_control_type") if agent_doc else None
 
     supported = agent_wants_caching and not is_local_llm and supports_caching(model_name, provider_prefix)
-    skipped_unsupported_model = bool(agent_wants_caching and not is_local_llm and not supported)
-
     enabled = supported and not is_local_llm
-
-    cache_control_type = normalize_cache_control_type(style, requested_cache_control_type) if enabled else None
 
     return CachePolicy(
         style=style,
         enabled=enabled,
-        cache_control_type=cache_control_type,
         cache_system_message=cache_system_message,
         cache_conversation_history=cache_conversation_history,
-        supported=supported,
-        skipped_unsupported_model=skipped_unsupported_model,
     )
