@@ -117,6 +117,7 @@ def after_install():
     sync_tool_types()
     sync_default_tool_categories()
     seed_skill_categories()
+    seed_erpnext_knowledge()
     from huf.ai.tool_registry import sync_discovered_tools
     sync_discovered_tools(use_cache=False)
     frappe.db.commit()
@@ -176,6 +177,7 @@ def after_migrate():
 		sync_tool_types()
 		sync_default_tool_categories()
 		seed_skill_categories()
+		seed_erpnext_knowledge()
 		from huf.ai.tool_registry import sync_discovered_tools
 		result = sync_discovered_tools(use_cache=False)  # Full scan (apps_to_scan=None)
 		logger.info(
@@ -1337,6 +1339,197 @@ def seed_skill_categories():
 				doc.insert(ignore_permissions=True)
 		except Exception as e:
 			logger.warning(f"Failed to create skill category {category}: {e!s}")
+			continue
+
+	frappe.db.commit()
+
+
+# Bundled ERPNext documentation, scraped from docs.frappe.io and shipped inside huf so any
+# install gets this knowledge "for free" — seeded but never auto-attached to an agent. A user
+# opts an agent into a section by adding the Skill via Agent Skill themselves.
+ERPNEXT_KNOWLEDGE_SECTIONS = [
+	{
+		"section": "setup",
+		"skill_name": "erpnext_setup",
+		"source_name": "erpnext-setup-docs",
+		"title": "ERPNext: Setup",
+		"description": "Company, country, and core system settings for a new ERPNext install.",
+		"instructions": (
+			"You have access to ERPNext's official Setup documentation via knowledge search. "
+			"Use it to answer questions about Company setup, Country defaults, System Settings, "
+			"Global Defaults, Session Defaults, Domain Settings, and module visibility."
+		),
+	},
+	{
+		"section": "data-model",
+		"skill_name": "erpnext_data_model",
+		"source_name": "erpnext-data-model-docs",
+		"title": "ERPNext: Data Model",
+		"description": "DocTypes, naming series, field types, and document lifecycle mechanics.",
+		"instructions": (
+			"You have access to ERPNext's official Data Model documentation via knowledge search. "
+			"Use it to answer questions about DocTypes, naming series and naming rules, field types "
+			"(links, tables, geolocation, signature), document versioning, renaming, and deletion."
+		),
+	},
+	{
+		"section": "configurations",
+		"skill_name": "erpnext_configurations",
+		"source_name": "erpnext-configurations-docs",
+		"title": "ERPNext: Configurations",
+		"description": "Printing, reporting, email/notifications, workflows, and automation.",
+		"instructions": (
+			"You have access to ERPNext's official Configurations documentation via knowledge search. "
+			"Use it to answer questions about Print Formats, custom reports, Email Accounts and "
+			"Notifications, approval Workflows, Assignment Rules, and Auto Repeat."
+		),
+	},
+	{
+		"section": "buying",
+		"skill_name": "erpnext_buying",
+		"source_name": "erpnext-buying-docs",
+		"title": "ERPNext: Buying",
+		"description": "Suppliers, Material Requests, RFQs, Supplier Quotations, and Purchase Orders.",
+		"instructions": (
+			"You have access to ERPNext's official Buying documentation via knowledge search. "
+			"Use it to answer questions about Suppliers, Material Requests, Requests for Quotation, "
+			"Supplier Quotations, Purchase Orders, and Purchase Returns."
+		),
+	},
+	{
+		"section": "selling",
+		"skill_name": "erpnext_selling",
+		"source_name": "erpnext-selling-docs",
+		"title": "ERPNext: Selling",
+		"description": "Customers, Quotations, Sales Orders, pricing, sales teams and commissions.",
+		"instructions": (
+			"You have access to ERPNext's official Selling documentation via knowledge search. "
+			"Use it to answer questions about Customers, Quotations, Sales Orders, Delivery Notes, "
+			"pricing rules, price lists, sales persons/partners, and loyalty programs."
+		),
+	},
+	{
+		"section": "stock",
+		"skill_name": "erpnext_stock",
+		"source_name": "erpnext-stock-docs",
+		"title": "ERPNext: Stock",
+		"description": "Items, warehouses, valuation, stock entries, and inventory reports.",
+		"instructions": (
+			"You have access to ERPNext's official Stock documentation via knowledge search. "
+			"Use it to answer questions about Items, Warehouses, Serial/Batch tracking, stock "
+			"valuation (FIFO/Moving Average), Stock Entries, Stock Reconciliation, and Pick Lists."
+		),
+	},
+	{
+		"section": "website",
+		"skill_name": "erpnext_website",
+		"source_name": "erpnext-website-docs",
+		"title": "ERPNext: Website",
+		"description": "Website theme, Web Pages, Web Forms, blogs, and the customer/supplier portal.",
+		"instructions": (
+			"You have access to ERPNext's official Website documentation via knowledge search. "
+			"Use it to answer questions about Website Settings, the Web Page Builder, Web Forms, "
+			"blogs, and portal login for customers and suppliers."
+		),
+	},
+]
+
+
+def seed_erpnext_knowledge():
+	"""
+	Ship ERPNext's official documentation as bundled, optional Huf knowledge.
+
+	Creates one "ERPNext" Skill Category, one sqlite_fts Knowledge Source per section
+	(chosen over vector/hybrid so it works out of the box with no embedding provider
+	configured), the Knowledge Input rows from the bundled markdown in
+	huf/huf/data/erpnext_docs/<section>/, and one Skill per section linking to its source
+	in Optional retrieval mode.
+
+	Deliberately does not attach any Skill to any Agent — every record here ships inert
+	until a user adds the Skill to an agent themselves (Agent > Skills). Idempotent: safe
+	to call on every after_install / after_migrate.
+	"""
+	import os
+
+	category_name = "ERPNext"
+	try:
+		if not frappe.db.exists("Skill Category", category_name):
+			frappe.get_doc({
+				"doctype": "Skill Category",
+				"category_name": category_name,
+				"description": "Official ERPNext documentation, bundled with Huf.",
+			}).insert(ignore_permissions=True)
+	except Exception as e:
+		logger.warning(f"Failed to create skill category {category_name}: {e!s}")
+		return
+
+	data_root = frappe.get_app_path("huf", "data", "erpnext_docs")
+
+	for entry in ERPNEXT_KNOWLEDGE_SECTIONS:
+		source_name = entry["source_name"]
+
+		try:
+			if not frappe.db.exists("Knowledge Source", source_name):
+				frappe.get_doc({
+					"doctype": "Knowledge Source",
+					"source_name": source_name,
+					"description": f"ERPNext official docs — {entry['title']} section.",
+					"knowledge_type": "sqlite_fts",
+					"scope": "Global",
+					"storage_mode": "Frappe File",
+				}).insert(ignore_permissions=True)
+		except Exception as e:
+			logger.warning(f"Failed to create knowledge source {source_name}: {e!s}")
+			continue
+
+		section_dir = os.path.join(data_root, entry["section"])
+		if os.path.isdir(section_dir):
+			for fname in sorted(os.listdir(section_dir)):
+				if not fname.endswith(".md"):
+					continue
+				fpath = os.path.join(section_dir, fname)
+				try:
+					with open(fpath, encoding="utf-8") as fh:
+						text = fh.read()
+					# source_hash dedup on (knowledge_source, text) makes re-inserting on every
+					# migrate a no-op after the first successful pass — no extra bookkeeping needed.
+					frappe.get_doc({
+						"doctype": "Knowledge Input",
+						"knowledge_source": source_name,
+						"input_type": "Text",
+						"text": text,
+					}).insert(ignore_permissions=True)
+				except Exception as e:
+					if "source_hash" not in str(e) and "Duplicate" not in str(e):
+						logger.warning(f"Failed to seed knowledge input {fname} for {source_name}: {e!s}")
+					continue
+
+		skill_name = entry["skill_name"]
+		try:
+			if not frappe.db.exists("Skill", skill_name):
+				frappe.get_doc({
+					"doctype": "Skill",
+					"skill_name": skill_name,
+					"title": entry["title"],
+					"skill_category": category_name,
+					"description": entry["description"],
+					"status": "Active",
+					"source_type": "Local",
+					"auto_load": 0,
+					"instructions": entry["instructions"],
+					"author": "ERPNext (docs.frappe.io), bundled by Huf",
+					"skill_knowledge": [
+						{
+							"knowledge_source": source_name,
+							"mode": "Optional",
+							"max_chunks": 6,
+							"token_budget": 3000,
+							"description": entry["description"],
+						}
+					],
+				}).insert(ignore_permissions=True)
+		except Exception as e:
+			logger.warning(f"Failed to create skill {skill_name}: {e!s}")
 			continue
 
 	frappe.db.commit()
