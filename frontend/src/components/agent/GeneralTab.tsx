@@ -406,8 +406,8 @@ We generally recommend altering this or temperature but not both.`}
           />
 
           {watchEnablePromptCaching && watchProvider && watchModel && cacheStatus && !cacheStatus.supported && (
-            <Alert className="sm:col-span-2 border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <Alert className="sm:col-span-2 border-amber-500/50 bg-amber-500/10 text-amber-900">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
               <AlertTitle className="font-semibold text-sm">Silent Degradation Warning: Prompt Caching Not Supported</AlertTitle>
               <AlertDescription className="text-xs mt-1 space-y-1">
                 <p>

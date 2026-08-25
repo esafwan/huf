@@ -327,8 +327,8 @@ function AgentRunDetailPage() {
         </div>
 
         {isSilentDegradation && (
-          <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200">
-            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-900">
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
             <AlertTitle className="font-semibold text-sm">Silent Degradation Warning: Prompt Caching Skipped</AlertTitle>
             <AlertDescription className="text-xs mt-1">
               Prompt caching was enabled for agent <strong>{run.agent}</strong>, but model <strong>{run.model || 'unknown'}</strong> from provider <strong>{run.provider || 'unknown'}</strong> does not support prompt caching. Caching was silently skipped during execution.

@@ -427,6 +427,12 @@ export function JSXPreview({
 
 	return (
 		<JSXPreviewContext.Provider value={contextValue}>
+			{/*
+				Content canvas: this div renders arbitrary AI-generated JSX/charts,
+				which assume a white page background (like a code sandbox). Left
+				white intentionally rather than theme-driven, so light-colored
+				chart/text content authored against a white background stays legible.
+			*/}
 			<div
 				ref={containerRef}
 				className={cn(

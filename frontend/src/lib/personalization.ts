@@ -21,9 +21,25 @@ const THEME_MODES: Record<HufTheme, HufColorScheme> = {
   morning: 'light',
 };
 
+// Matches the `--paper` background color for each theme in src/index.css.
+const THEME_COLORS: Record<HufTheme, string> = {
+  winter: '#EEF0EC',
+  midnight: '#14161A',
+  summer: '#FFF3D6',
+  morning: '#FBE4D6',
+};
+
 function applyEffectiveTheme() {
   const theme = getEffectiveTheme();
   document.documentElement.setAttribute('data-theme', theme);
+
+  let meta = document.head.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute('content', THEME_COLORS[theme]);
 }
 
 export function getTheme(): HufTheme {
