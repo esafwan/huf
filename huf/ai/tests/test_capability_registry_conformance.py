@@ -103,6 +103,10 @@ EXPECTED_ORPHAN_EXECUTORS = {
 	# this allowlist entry is for.
 	"end": "Not itself producible by the serializer (which only ever emits 'output' for End "
 	"nodes) -- kept in _NODE_EXECUTORS as the canonical handler that 'output' aliases to",
+	"output": "Alias that flowSerializer.ts's hardcoded early-return emits for End nodes "
+	"(per the shared graph-IR's OutputNode). Not producible by any palette card; reachable "
+	"only through the serializer's mapFrontendNodeTypeToBackend's early return, not the "
+	"actionType switch. Aliases to the same _exec_end handler as 'end'",
 }
 
 #: Assertion 5 — implemented handler functions under huf/ai/tools/*.py that
