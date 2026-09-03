@@ -41,7 +41,9 @@ TOOLS_DIR = REPO_ROOT / "huf" / "ai" / "tools"
 FLOW_ENGINE_PATH = REPO_ROOT / "huf" / "ai" / "flow_engine.py"
 ACTIONS_TS_PATH = REPO_ROOT / "frontend" / "src" / "data" / "actions.ts"
 TRIGGERS_TS_PATH = REPO_ROOT / "frontend" / "src" / "data" / "triggers.ts"
-NODE_SELECTION_MODAL_PATH = REPO_ROOT / "frontend" / "src" / "components" / "modals" / "NodeSelectionModal.tsx"
+NODE_SELECTION_MODAL_PATH = (
+	REPO_ROOT / "frontend" / "src" / "components" / "modals" / "NodeSelectionModal.tsx"
+)
 FLOW_SERIALIZER_TS_PATH = REPO_ROOT / "frontend" / "src" / "services" / "flowSerializer.ts"
 RIGHT_SIDEBAR_TSX_PATH = REPO_ROOT / "frontend" / "src" / "components" / "RightSidebar.tsx"
 
@@ -77,17 +79,15 @@ ALLOWLISTED_UNWIRED_ACTION_CARDS = {
 #: mapFrontendNodeTypeToBackend() can emit, but for which flow_engine.py's
 #: _NODE_EXECUTORS dispatch table has no entry. A saved Flow ending in one of
 #: these node types fails at runtime with "Unknown node type: <type>".
-KNOWN_SERIALIZER_EXECUTOR_MISMATCHES = {
-	"output": "New finding (not in ISSUE.md's original N-list): flowSerializer.ts emits node "
-	"type 'output' for a Flow's End node (per the shared graph-IR's OutputNode, matching the "
-	"Procedure runtime's vocabulary), but huf/ai/flow_engine.py's _NODE_EXECUTORS and "
-	"NODE_ROUTING dicts only define 'end', not 'output'. Every Flow that reaches its End node "
-	"hits _execute_node's `frappe.throw('Unknown node type: output')`. This is a real, "
-	"currently-live production bug, but fixing it is a flow_engine.py/graph runtime behaviour "
-	"change, not a one-word literal-dict-key typo (unlike the already-fixed K1 "
-	"'param_type'->'type' bug), so it is out of scope for this Stage A test-only track and is "
-	"recorded here instead of fixed.",
-}
+#:
+#: Empty today: the one real instance found while writing this test --
+#: flowSerializer.ts emitting 'output' for a Flow's End node while
+#: flow_engine.py only defined 'end' -- was the same one-word/one-key shape as
+#: the already-fixed K1 bug, so it was fixed directly (both _NODE_EXECUTORS
+#: and NODE_ROUTING now alias 'output' to the existing 'end' handler) rather
+#: than allowlisted. Kept as a dict (not deleted) so a future real mismatch
+#: has an obvious place to go.
+KNOWN_SERIALIZER_EXECUTOR_MISMATCHES: dict[str, str] = {}
 
 #: Assertion 3 — executors in flow_engine.py's dispatch table that no palette
 #: card (frontend/src/data/actions.ts or triggers.ts) can currently produce.
@@ -95,9 +95,14 @@ EXPECTED_ORPHAN_EXECUTORS = {
 	"http_request": "ISSUE.md finding N4: a complete executor with a full RightSidebar config UI "
 	"exists, but no palette card's actionConfig.type ever becomes 'http-request' "
 	"(NodeSelectionModal has no branch wiring the 'webhook' action card to it)",
-	"end": "Consequence of the 'output'/'end' naming mismatch above (KNOWN_SERIALIZER_EXECUTOR_"
-	"MISMATCHES): the serializer never emits the literal string 'end', so this executor is "
-	"unreachable from any card even though an End node exists on every canvas",
+	# 'end' was allowlisted here too (the serializer only ever emitted the
+	# literal 'output', never 'end') until the flow_engine.py fix above made
+	# 'output' an alias of the same _exec_end handler 'end' already used --
+	# 'end' remains in the dispatch table for direct/legacy callers, and is
+	# still not itself reachable from any palette card, which is exactly what
+	# this allowlist entry is for.
+	"end": "Not itself producible by the serializer (which only ever emits 'output' for End "
+	"nodes) -- kept in _NODE_EXECUTORS as the canonical handler that 'output' aliases to",
 }
 
 #: Assertion 5 — implemented handler functions under huf/ai/tools/*.py that
@@ -185,6 +190,26 @@ def _extract_trigger_card_ids(source: str) -> list[str]:
 	return re.findall(r"id:\s*['\"]([\w.\-]+)['\"],\s*\n\s*name:", source)
 
 
+def _extract_balanced_brace_block(source: str, open_brace_index: int) -> str:
+	"""The text between a '{' at ``open_brace_index`` and its matching '}'.
+
+	A plain ``[^}]*`` regex (the previous approach here) truncates at the
+	*first* closing brace, which is wrong the moment the block itself
+	contains a nested object literal (e.g. ``args: {}``). This walks brace
+	depth instead, so it captures the whole block regardless of nesting.
+	"""
+	assert source[open_brace_index] == "{"
+	depth = 0
+	for index in range(open_brace_index, len(source)):
+		if source[index] == "{":
+			depth += 1
+		elif source[index] == "}":
+			depth -= 1
+			if depth == 0:
+				return source[open_brace_index + 1 : index]
+	raise AssertionError(f"unbalanced braces starting at index {open_brace_index}")
+
+
 def _extract_preset_tool_names(source: str) -> dict[str, str]:
 	"""actionId -> literal tool_name preset from NodeSelectionModal.handleSelectAction.
 
@@ -194,9 +219,9 @@ def _extract_preset_tool_names(source: str) -> dict[str, str]:
 	mapping.
 	"""
 	presets: dict[str, str] = {}
-	for action_id, block in re.findall(
-		r"actionId === ['\"]([\w.\-]+)['\"]\)\s*\{([^}]*)\}", source
-	):
+	for match in re.finditer(r"actionId === ['\"]([\w.\-]+)['\"]\)\s*\{", source):
+		action_id = match.group(1)
+		block = _extract_balanced_brace_block(source, match.end() - 1)
 		tool_name_match = re.search(r"tool_name:\s*['\"]([^'\"]+)['\"]", block)
 		if tool_name_match:
 			presets[action_id] = tool_name_match.group(1)
@@ -226,6 +251,18 @@ def _extract_serializer_trigger_mapping(source: str) -> dict[str, str]:
 	if default_matches:
 		mapping["__default__"] = default_matches[-1]
 	return mapping
+
+
+def _extract_constructible_action_types(modal_source: str) -> set[str]:
+	"""actionConfig.type values NodeSelectionModal.handleSelectAction ever actually builds.
+
+	A card id being handled by flowSerializer's switch is not, on its own,
+	proof that a real click on that card reaches the switch case for it --
+	that also requires the modal to construct an actionConfig whose ``type``
+	equals a switch key. Cards that fall through to ``type: undefined``
+	(ISSUE.md N3) never do, regardless of what the switch declares.
+	"""
+	return set(re.findall(r"type:\s*'([\w.\-]+)'", modal_source))
 
 
 def _extract_flow_engine_dispatch_keys(source: str) -> list[str]:
@@ -278,7 +315,12 @@ class TestCapabilityRegistryConformance(unittest.TestCase):
 		"""ISSUE.md check 1 / finding N3.
 
 		Every action-card id in actions.ts must either:
-		  (a) have an explicit case in flowSerializer's actionType switch, or
+		  (a) actually reach an explicit case in flowSerializer's actionType
+		      switch -- meaning both the switch has a case for it AND
+		      NodeSelectionModal.handleSelectAction actually constructs that
+		      actionConfig.type for this card id (a switch case that exists
+		      but that no real click can ever reach doesn't count: that is
+		      exactly finding N3's failure mode), or
 		  (b) preset a non-empty tool_name that exists as a registry entry,
 		  (c) or be an explicitly allowlisted, currently-known gap.
 		"""
@@ -288,15 +330,16 @@ class TestCapabilityRegistryConformance(unittest.TestCase):
 
 		modal_source = _read(NODE_SELECTION_MODAL_PATH)
 		presets = _extract_preset_tool_names(modal_source)
+		constructible_action_types = _extract_constructible_action_types(modal_source)
 
 		serializer_source = _read(FLOW_SERIALIZER_TS_PATH)
 		switch_mapping = _extract_serializer_action_switch(serializer_source)
 
-		registry_tool_names = {entry["tool_name"] for entry in _load_registry_entries()}
+		registry_tool_names = {entry.get("tool_name") for entry in _load_registry_entries()}
 
 		unexplained = []
 		for card_id in card_ids:
-			if card_id in switch_mapping:
+			if card_id in switch_mapping and card_id in constructible_action_types:
 				continue
 			preset = presets.get(card_id)
 			if preset and preset in registry_tool_names:
@@ -328,12 +371,22 @@ class TestCapabilityRegistryConformance(unittest.TestCase):
 		trigger_backend_types = set(_extract_serializer_trigger_mapping(serializer_source).values())
 		# The frontend also has a hardcoded 'output' backend type for End nodes,
 		# outside the action switch -- see mapFrontendNodeTypeToBackend's
-		# `if (nodeType === 'end') return 'output';` early return.
+		# `if (nodeType === 'end') return 'output';` early return. Assert that
+		# literal early return is still there rather than silently asserting
+		# about a string the serializer may no longer emit.
+		self.assertRegex(
+			serializer_source,
+			r"nodeType === 'end'\s*\)\s*return 'output';",
+			"flowSerializer.ts's End-node early return changed shape -- update the hardcoded "
+			"'output' entry below to match",
+		)
 		produced_types = action_backend_types | trigger_backend_types | {"output"}
 
 		engine_source = _read(FLOW_ENGINE_PATH)
 		dispatch_keys = set(_extract_flow_engine_dispatch_keys(engine_source))
-		self.assertGreater(len(dispatch_keys), 0, "no dispatch keys parsed out of flow_engine.py -- parser is broken")
+		self.assertGreater(
+			len(dispatch_keys), 0, "no dispatch keys parsed out of flow_engine.py -- parser is broken"
+		)
 
 		unexplained = []
 		for backend_type in sorted(produced_types):
@@ -375,11 +428,7 @@ class TestCapabilityRegistryConformance(unittest.TestCase):
 		trigger_card_ids = set(_extract_trigger_card_ids(triggers_source))
 
 		modal_source = _read(NODE_SELECTION_MODAL_PATH)
-		# Which actionConfig.type values does handleSelectAction ever actually
-		# construct for a real card id? (Cards that fall through to
-		# `type: undefined` cannot reach a mapped executor via a real card
-		# click -- they are already covered by assertion 1's allowlist.)
-		constructible_action_types = set(re.findall(r"type:\s*'([\w.\-]+)'", modal_source))
+		constructible_action_types = _extract_constructible_action_types(modal_source)
 
 		reachable_backend_types = set()
 		for action_type, backend_type in action_switch.items():
@@ -461,14 +510,14 @@ class TestCapabilityRegistryConformance(unittest.TestCase):
 		ALLOWLISTED_UNEXPOSED_HANDLERS with a one-line reason. This is what
 		catches an implemented capability that quietly has no route to it --
 		the "ORPHAN" side of ISSUE.md's asymmetry, which fails silently
-        because nothing else in the codebase ever checks for it.
+		because nothing else in the codebase ever checks for it.
 		"""
 		handle_funcs, tool_name_consts = _extract_handle_functions_and_tool_name_consts(TOOLS_DIR)
 		self.assertGreater(len(handle_funcs), 0, "no handle_* functions found -- parser is broken")
 
 		registry_entries = _load_registry_entries()
-		registered_function_paths = {entry["function_path"] for entry in registry_entries}
-		registered_tool_names = {entry["tool_name"] for entry in registry_entries}
+		registered_function_paths = {entry.get("function_path") for entry in registry_entries}
+		registered_tool_names = {entry.get("tool_name") for entry in registry_entries}
 
 		unexplained = []
 		for func_path in handle_funcs:

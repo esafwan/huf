@@ -90,6 +90,10 @@ NODE_ROUTING = {
 	"router.llm": RoutingMode.SELF_ROUTED,
 	"loop": RoutingMode.SELF_ROUTED_OPTIONAL,
 	"end": RoutingMode.TERMINAL,
+	# flowSerializer.ts emits "output" (not "end") for a Flow's End node --
+	# alias it here rather than in the frontend, since "output" is the shared
+	# graph-IR vocabulary the serializer intentionally reuses from Procedure.
+	"output": RoutingMode.TERMINAL,
 }
 
 #: Node types whose handler may be paused by another subsystem writing the
@@ -1275,6 +1279,7 @@ _NODE_EXECUTORS = {
 	"transform": _exec_transform,
 	"loop": _exec_loop_node,
 	"end": _exec_end,
+	"output": _exec_end,
 }
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
