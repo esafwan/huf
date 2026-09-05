@@ -1286,10 +1286,18 @@ def register_integration_services():
 			"service_name": "google_chat",
 			"category": "Communication",
 			"surface": "Gateway",
-			"description": "Google Chat space messaging via incoming webhooks",
+			"description": "Google Chat space messaging via Bearer-JWT verified HTTP endpoint",
+			# Kept in sync with GoogleChatGatewayAdapter.credential_schema
+			# (huf/ai/gateway_adapters/google_chat.py) by hand rather than by a
+			# shared derivation helper, to keep this change scoped to Google
+			# Chat only. `verification_token` (the retired body-token
+			# mechanism, see G1) is intentionally gone -- no current Google
+			# Chat app configuration can produce that field, so seeding it
+			# only invited the credential-schema drift this replaces.
 			"required_credentials": [
-				{"key": "webhook_url", "label": "Google Chat Incoming Webhook URL (Optional)", "required": False},
-				{"key": "verification_token", "label": "Verification Token (Optional)", "required": False}
+				{"key": "audience", "label": "Audience (Google Cloud Project Number or configured audience string)", "required": True},
+				{"key": "service_account_key", "label": "Service Account JSON Key (for authenticated outbound sends)", "required": True},
+				{"key": "webhook_url", "label": "Google Chat Incoming Webhook URL (fallback only, Optional)", "required": False}
 			]
 		},
 		{
