@@ -1,5 +1,21 @@
+"""
+Remote Agent Federation API Endpoints.
+
+Exposes Frappe whitelisted endpoints for remote agent discovery, run lifecycle management,
+and event streaming over HUF-native federation protocol and other adapter standards.
+
+IMPLEMENTATION STATUS:
+- list_agents() and get_agent_manifest() are implemented (discovery layer).
+- create_run(), get_run(), get_run_events(), and cancel_run() are NOT YET IMPLEMENTED.
+  These endpoints require the Delegated Agent Run DocType, which is specified in
+  docs/rfcs/huf-remote-agent-federation.md but not yet available.
+  Calling these endpoints will raise RemoteAgentNotImplementedError.
+"""
+
 import frappe
 from frappe import _
+
+from huf.ai.remote_agents import RemoteAgentNotImplementedError
 
 @frappe.whitelist(allow_guest=False)
 def list_agents():
@@ -36,33 +52,32 @@ def get_agent_manifest(agent_name):
 
 @frappe.whitelist(allow_guest=False)
 def create_run(agent_id, prompt, session_id=None, parameters=None):
-    # Map to local Agent Run
-    return {
-        "status": "success",
-        "data": {
-            "run_id": "dummy_run_123",
-            "status": "running",
-            "started_at": frappe.utils.now()
-        }
-    }
+    raise RemoteAgentNotImplementedError(
+        "This endpoint is not implemented. Remote run lifecycle requires the "
+        "Delegated Agent Run doctype which does not exist yet. "
+        "See docs/rfcs/huf-remote-agent-federation.md."
+    )
 
 @frappe.whitelist(allow_guest=False)
 def get_run(run_id):
-    return {
-        "status": "success",
-        "data": {
-            "run_id": run_id,
-            "status": "completed"
-        }
-    }
+    raise RemoteAgentNotImplementedError(
+        "This endpoint is not implemented. Remote run lifecycle requires the "
+        "Delegated Agent Run doctype which does not exist yet. "
+        "See docs/rfcs/huf-remote-agent-federation.md."
+    )
 
 @frappe.whitelist(allow_guest=False)
 def get_run_events(run_id, cursor=None):
-    return {
-        "events": [],
-        "next_cursor": None
-    }
+    raise RemoteAgentNotImplementedError(
+        "This endpoint is not implemented. Remote run lifecycle requires the "
+        "Delegated Agent Run doctype which does not exist yet. "
+        "See docs/rfcs/huf-remote-agent-federation.md."
+    )
 
 @frappe.whitelist(allow_guest=False)
 def cancel_run(run_id):
-    return {"status": "cancelled"}
+    raise RemoteAgentNotImplementedError(
+        "This endpoint is not implemented. Remote run lifecycle requires the "
+        "Delegated Agent Run doctype which does not exist yet. "
+        "See docs/rfcs/huf-remote-agent-federation.md."
+    )
