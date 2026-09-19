@@ -65,18 +65,17 @@ class RemoteAgentConnection(Document):
 			return None
 		return self.get_password("auth_secret")
 
-	def as_dict(self, no_nulls=False, no_default_fields=False, convert_dates_to_gstr=False, no_private_properties=False):
+	def as_dict(self, *args, **kwargs):
 		"""
 		Override as_dict to ensure auth_secret is never returned or leaked in dict form.
+
+		Arguments are forwarded verbatim to the base implementation rather than
+		re-declared here: restating the signature silently breaks every caller that
+		passes an argument this override does not know about, and couples the doctype
+		to one Frappe version's parameter list.
 		"""
-		d = super().as_dict(
-			no_nulls=no_nulls,
-			no_default_fields=no_default_fields,
-			convert_dates_to_gstr=convert_dates_to_gstr,
-			no_private_properties=no_private_properties,
-		)
-		if "auth_secret" in d:
-			d.pop("auth_secret", None)
+		d = super().as_dict(*args, **kwargs)
+		d.pop("auth_secret", None)
 		return d
 
 	@frappe.whitelist()
