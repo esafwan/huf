@@ -225,17 +225,18 @@ class TestDraftGateway(IntegrationTestCase):
 				return_value=["Telegram"],
 			),
 			patch("frappe.has_permission", return_value=True),
-			patch("frappe.get_doc", return_value=fake_doc),
+			patch("frappe.get_doc", return_value=fake_doc) as mock_get_doc,
 		):
 			result = hub_gateway.draft_gateway(
 				provider="Telegram",
 				gateway_name="My Bot",
 				confirm=True,
 			)
-		# Verify get_doc was called with the right values
-		call_args = frappe.get_doc.call_args[0][0]
-		self.assertEqual(call_args["is_enabled"], 0)
-		self.assertEqual(call_args["direct_policy"], "Pairing")
+			# Assert inside the patch context -- frappe.get_doc reverts to
+			# the real function once it exits.
+			call_args = mock_get_doc.call_args[0][0]
+			self.assertEqual(call_args["is_enabled"], 0)
+			self.assertEqual(call_args["direct_policy"], "Pairing")
 
 	def test_draft_gateway_rejects_credential_fields(self):
 		"""Should not accept or set credential-related fields."""
@@ -254,7 +255,7 @@ class TestDraftGateway(IntegrationTestCase):
 				return_value=["Telegram"],
 			),
 			patch("frappe.has_permission", return_value=True),
-			patch("frappe.get_doc", return_value=fake_doc),
+			patch("frappe.get_doc", return_value=fake_doc) as mock_get_doc,
 		):
 			# Try to pass credential fields (they should be ignored)
 			result = hub_gateway.draft_gateway(
@@ -262,24 +263,25 @@ class TestDraftGateway(IntegrationTestCase):
 				gateway_name="My Bot",
 				confirm=True,
 			)
-		# Verify get_doc was called with only safe fields
-		call_args = frappe.get_doc.call_args[0][0]
-		self.assertIn("doctype", call_args)
-		self.assertIn("gateway_name", call_args)
-		self.assertIn("provider", call_args)
-		self.assertIn("is_enabled", call_args)
-		self.assertIn("direct_policy", call_args)
-		# No credential fields should be present
-		for key in call_args:
-			self.assertNotIn(key, [
-				"integration_settings",
-				"api_key",
-				"token",
-				"secret",
-				"password",
-				"webhook_secret",
-				"access_token",
-			])
+			# Assert inside the patch context -- frappe.get_doc reverts to
+			# the real function once it exits.
+			call_args = mock_get_doc.call_args[0][0]
+			self.assertIn("doctype", call_args)
+			self.assertIn("gateway_name", call_args)
+			self.assertIn("provider", call_args)
+			self.assertIn("is_enabled", call_args)
+			self.assertIn("direct_policy", call_args)
+			# No credential fields should be present
+			for key in call_args:
+				self.assertNotIn(key, [
+					"integration_settings",
+					"api_key",
+					"token",
+					"secret",
+					"password",
+					"webhook_secret",
+					"access_token",
+				])
 
 	def test_draft_gateway_credentials_note_in_response(self):
 		"""Response should remind user to configure credentials."""

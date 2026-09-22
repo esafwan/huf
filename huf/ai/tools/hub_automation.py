@@ -145,7 +145,7 @@ def draft_automation(
 			result["trigger_error"] = error_msg
 			frappe.log_error(
 				title="draft_automation trigger creation failed",
-				message=f"Automation {automation_doc.name} created but trigger failed: {error_msg}",
+				message=f"Automation {automation_doc['name']} created but trigger failed: {error_msg}",
 			)
 
 	return result
