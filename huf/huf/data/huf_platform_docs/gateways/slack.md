@@ -12,16 +12,18 @@ Slack integration uses the Slack Bot API and requires a Slack app installed in y
 
 1. Create a Slack app in the Slack API dashboard (api.slack.com):
    - Create a new app or select an existing one
-   - Enable Socket Mode or Events API (Huf uses Events API with webhooks)
+   - Enable Events API (Huf receives Slack events over an HTTP webhook, not Socket Mode)
 
 2. Configure the Slack app:
    - In OAuth & Permissions, set Scopes: chat:write, users:read (minimum required)
    - In App Home, enable messages and interactivity
    - Generate a Bot Token (starts with xoxb-)
+   - In Basic Information, copy the app's Signing Secret
 
-3. In Huf, create an Integration Settings doctype record with provider "Slack":
-   - Add a Password credential row with key: token
+3. In Huf, create an Integration Settings record (its "service" field links to an Integration Service; select or create one for Slack, not a "provider" field):
+   - Add two rows to its credentials table (Integration Credential: key/value): token and signing_secret
    - token: The Bot Token from step 2 (xoxb-...)
+   - signing_secret: The Signing Secret from step 2 -- required; Huf's Gateway validation rejects a Slack gateway without it (this is checked separately from the adapter's own credential list)
 
 4. Create a Gateway doctype record:
    - gateway_name: Unique identifier (e.g., "Slack Support Bot")
@@ -36,7 +38,7 @@ Slack integration uses the Slack Bot API and requires a Slack app installed in y
    - default_agent: Agent name to route messages to
 
 5. Configure Slack Events in the Slack API dashboard:
-   - Request URL: https://your-huf-instance/api/resource/gateway-webhook/slack
+   - Request URL: https://your-huf-instance/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name=<your Gateway record's name>
    - Subscribe to bot_message, message.channels, message.groups, message.im, message.mpim events
 
 6. Install the app to your Slack workspace and grant requested permissions.

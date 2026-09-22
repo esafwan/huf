@@ -28,11 +28,11 @@ Google Chat integration uses the Google Chat REST API and requires a service acc
    - Workspace Admin > Apps > Google Chat & classic Hangouts > Configure
    - Add a new app with HTTP endpoint integration
    - Set Authorization: Service account
-   - Set Webhook URL: https://your-huf-instance/api/resource/gateway-webhook/google-chat
+   - Set Webhook URL: https://your-huf-instance/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name=<your Gateway record's name>
    - Save the project number from the Chat app configuration (used as "audience")
 
-5. In Huf, create an Integration Settings doctype record with provider "Google Chat":
-   - Add Password credential rows with keys: audience, service_account_key, webhook_url
+5. In Huf, create an Integration Settings record (its "service" field links to an Integration Service; select or create one for Google Chat, not a "provider" field):
+   - Add rows to its credentials table (Integration Credential: key/value) with keys: audience, service_account_key, webhook_url
    - audience: Google Cloud project number (from step 4)
    - service_account_key: The full JSON key from step 3 (paste the entire JSON)
    - webhook_url: Optional incoming webhook URL (fallback transport only)

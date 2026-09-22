@@ -25,14 +25,14 @@ Microsoft Teams integration uses the Teams Bot Framework and requires an app reg
    - In Azure Portal, search for "Bot" or go to App Service > Application settings
    - Add Bot Channels Registration (or use Direct Line for Huf)
    - Enable Teams channel
-   - Messaging endpoint: https://your-huf-instance/api/resource/gateway-webhook/microsoft-teams
+   - Messaging endpoint: https://your-huf-instance/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name=<your Gateway record's name>
 
 4. Retrieve credentials:
    - From Azure App registration: Application (client) ID = app_id
    - From Certificates & secrets: Client secret = app_password
 
-5. In Huf, create an Integration Settings doctype record with provider "Microsoft Teams":
-   - Add Password credential rows with keys: app_id, app_password
+5. In Huf, create an Integration Settings record (its "service" field links to an Integration Service; select or create one for Microsoft Teams, not a "provider" field):
+   - Add rows to its credentials table (Integration Credential: key/value) with keys: app_id, app_password
    - app_id: Application (client) ID from step 4
    - app_password: Client secret from step 4
 

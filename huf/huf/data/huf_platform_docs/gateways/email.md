@@ -15,8 +15,8 @@ Email integration uses Huf's Frappe Communication engine and supports inbound an
    - Set up SMTP server for outbound delivery
    - Configure inbound settings (POP3 or IMAP, or webhook endpoint if using email parsing service)
 
-2. In Huf, create an Integration Settings doctype record with provider "Email":
-   - Add Password credential rows with keys: webhook_secret, sender_email
+2. In Huf, create an Integration Settings record (its "service" field links to an Integration Service; select or create one for Email, not a "provider" field):
+   - Add rows to its credentials table (Integration Credential: key/value) with keys: webhook_secret, sender_email
    - webhook_secret: Random secret string for webhook verification (required)
    - sender_email: Default outbound sender email address (optional; overrides Email Account default)
 
@@ -31,7 +31,7 @@ Email integration uses Huf's Frappe Communication engine and supports inbound an
    - default_agent: Agent name to route messages to
 
 4. Configure inbound email routing:
-   - If using an email parsing service or webhook forwarder, set it to POST to: https://your-huf-instance/api/resource/gateway-webhook/email
+   - If using an email parsing service or webhook forwarder, set it to POST to: https://your-huf-instance/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name=<your Gateway record's name>
    - Include the webhook_secret in the X-Webhook-Secret header or as a secret query parameter
    - The service forwards inbound email as JSON to Huf
 

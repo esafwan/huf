@@ -6,7 +6,7 @@ An Automation is a configuration that runs an Agent on an instruction, triggered
 
 Every Automation begins in Draft status. Use the API or Desk to transition it through these states:
 
-- Draft: Initial state after creation. No triggers are active.
+- Draft: Initial state after creation. A trigger-initiated run (Schedule/Doc Event/Webhook/App Event) is rejected while the Automation is Draft, Paused, Error, or Archived -- only Active runs on its triggers. "Run Now" (Manual, no trigger) is not gated this way.
 - Active: Triggers are enabled. The Automation runs according to its trigger conditions.
 - Paused: Automation is temporarily suspended. Triggers remain defined but inactive.
 - Error: A trigger encountered a fatal error (e.g., invalid configuration, permission denied). Check last_error for details.
@@ -18,7 +18,7 @@ Read-only fields track execution history:
 - last_execution: Datetime of the most recent trigger fire.
 - last_status: Status of the most recent execution attempt.
 - next_execution: Scheduled time of the next trigger (for Schedule-type triggers).
-- total_runs: Count of all successful executions.
+- total_runs: Count of all execution attempts (success and failure both increment it -- check last_status/last_error for the outcome of the most recent one).
 - last_error: Error message from the most recent failed execution.
 
 ## Automation and Agent Relationship

@@ -15,8 +15,8 @@ Telegram integration uses the Telegram Bot API and requires a bot created via Bo
    - Follow the prompts to create a bot
    - BotFather provides a bot token (e.g., 123456789:ABCdefGHIjklmnoPQRstuvWXYZabcdefGHI)
 
-2. In Huf, create an Integration Settings doctype record with provider "Telegram":
-   - Add Password credential rows with keys: token, webhook_secret
+2. In Huf, create an Integration Settings record (its "service" field links to an Integration Service; select or create one for Telegram, not a "provider" field):
+   - Add rows to its credentials table (Integration Credential: key/value) with keys: token, webhook_secret
    - token: The bot token from BotFather
    - webhook_secret: Choose any random string (you define this for webhook signature verification)
 
@@ -31,7 +31,7 @@ Telegram integration uses the Telegram Bot API and requires a bot created via Bo
    - default_agent: Agent name to route messages to
 
 4. Set up webhook in Telegram via the Bot API (you configure this manually in the Gateway record):
-   - Webhook URL: https://your-huf-instance/api/resource/gateway-webhook/telegram
+   - Webhook URL: https://your-huf-instance/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name=<your Gateway record's name>
    - Secret token: Use the webhook_secret from step 2
 
 5. The gateway is now active. Inbound messages from Telegram users are routed to your configured Agent or Flow.

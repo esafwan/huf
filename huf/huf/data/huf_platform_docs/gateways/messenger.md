@@ -18,8 +18,8 @@ Messenger integration uses the Meta Messenger API and requires a Facebook Page.
    - Access Token: Generate in Meta App Manager (System User recommended for production)
    - App Secret: Found in App Settings > Basic
 
-3. In Huf, create an Integration Settings doctype record with provider "Messenger":
-   - Add Password credential rows with keys: page_id, access_token, app_secret, webhook_verify_token
+3. In Huf, create an Integration Settings record (its "service" field links to an Integration Service; select or create one for Messenger, not a "provider" field):
+   - Add rows to its credentials table (Integration Credential: key/value) with keys: page_id, access_token, app_secret, webhook_verify_token
    - webhook_verify_token: Choose any random string (you define this; Meta does not)
 
 4. Create a Gateway doctype record:
@@ -33,7 +33,7 @@ Messenger integration uses the Meta Messenger API and requires a Facebook Page.
    - default_agent: Agent name to route messages to
 
 5. Configure webhook in Meta App Manager:
-   - Webhook URL: https://your-huf-instance/api/resource/gateway-webhook/messenger
+   - Webhook URL: https://your-huf-instance/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name=<your Gateway record's name>
    - Verify Token: Use the webhook_verify_token from step 3
    - Subscribe to messages webhook events
 
