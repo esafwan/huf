@@ -132,9 +132,9 @@ class TestDraftAutomation(IntegrationTestCase):
 
 	def test_draft_automation_confirm_creates_automation(self):
 		"""Confirm with confirm=True should call create_automation."""
-		fake_doc = MagicMock()
-		fake_doc.name = "test-auto"
-		fake_doc.as_dict.return_value = {"name": "test-auto", "status": "Draft"}
+		# automation_api.create_automation returns doc.as_dict() -- a plain
+		# dict, never a Document -- so the mock must match that contract.
+		fake_doc = {"name": "test-auto", "status": "Draft"}
 
 		with (
 			patch("frappe.get_roles", return_value=BUILDER_ROLES),
@@ -159,12 +159,8 @@ class TestDraftAutomation(IntegrationTestCase):
 
 	def test_draft_automation_with_valid_schedule_creates_trigger(self):
 		"""Confirm with schedule should create both automation and trigger."""
-		fake_auto_doc = MagicMock()
-		fake_auto_doc.name = "test-auto"
-		fake_auto_doc.as_dict.return_value = {"name": "test-auto", "status": "Draft"}
-
-		fake_trigger_doc = MagicMock()
-		fake_trigger_doc.as_dict.return_value = {"trigger_type": "Schedule"}
+		fake_auto_doc = {"name": "test-auto", "status": "Draft"}
+		fake_trigger_doc = {"trigger_type": "Schedule"}
 
 		with (
 			patch("frappe.get_roles", return_value=BUILDER_ROLES),
@@ -208,9 +204,7 @@ class TestDraftAutomation(IntegrationTestCase):
 
 	def test_draft_automation_trigger_creation_failure_swallowed(self):
 		"""Trigger creation failure should log error but not fail automation creation."""
-		fake_auto_doc = MagicMock()
-		fake_auto_doc.name = "test-auto"
-		fake_auto_doc.as_dict.return_value = {"name": "test-auto", "status": "Draft"}
+		fake_auto_doc = {"name": "test-auto", "status": "Draft"}
 
 		with (
 			patch("frappe.get_roles", return_value=BUILDER_ROLES),
@@ -267,9 +261,8 @@ class TestActivateAutomation(IntegrationTestCase):
 	def test_activate_automation_confirm_resumes(self):
 		"""Confirm with confirm=True should call resume_automation."""
 		get_auto_doc = {"status": "Draft", "name": "test-auto"}
-		resume_auto_doc = MagicMock()
-		resume_auto_doc.get.return_value = "Active"
-		resume_auto_doc.as_dict.return_value = {"status": "Active", "name": "test-auto"}
+		# automation_api.resume_automation also returns a plain dict.
+		resume_auto_doc = {"status": "Active", "name": "test-auto"}
 
 		with (
 			patch("frappe.get_roles", return_value=BUILDER_ROLES),

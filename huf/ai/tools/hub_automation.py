@@ -117,8 +117,11 @@ def draft_automation(
 			exc=frappe.ValidationError,
 		)
 
+	# automation_api.create_automation returns doc.as_dict() already (a plain
+	# dict, not a Document) -- do not call .as_dict() on it again or read
+	# .name as an attribute.
 	result = {
-		"automation": automation_doc.as_dict(),
+		"automation": automation_doc,
 		"confirm_required": False,
 		"created": True,
 		"trigger_created": False,
@@ -129,7 +132,7 @@ def draft_automation(
 	if schedule and schedule in ("Hourly", "Daily", "Weekly", "Monthly", "Yearly"):
 		try:
 			trigger_doc = automation_api.create_trigger(
-				automation=automation_doc.name,
+				automation=automation_doc["name"],
 				trigger_type="Schedule",
 				schedule_type="Interval",
 				scheduled_interval=schedule,
@@ -189,12 +192,13 @@ def activate_automation(automation_name: str, confirm: bool = False) -> dict:
 			exc=frappe.ValidationError,
 		)
 
+	# automation_api.resume_automation also returns a plain dict already.
 	return {
 		"confirm_required": False,
 		"status_changed": True,
 		"old_status": automation_doc.get("status"),
 		"new_status": result_doc.get("status"),
-		"automation": result_doc.as_dict(),
+		"automation": result_doc,
 	}
 
 
