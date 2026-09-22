@@ -79,6 +79,11 @@ BUILDER_TOOL_NAMES = (
     "render_app_component",
     "resolve_recent_resource",
     "erpnext_list_reports",
+    "list_automations",
+    "draft_automation",
+    "activate_automation",
+    "list_gateways",
+    "draft_gateway",
 )
 
 
@@ -203,6 +208,11 @@ def create_hub_orchestrator_agent() -> bool:
         provision_hub_orchestrator()
         ensure_hub_orchestrator_tools()
         ensure_hub_orchestrator_instructions()
+        try:
+            from huf.ai.app_seeding.hub_platform_knowledge_seed import ensure_hub_orchestrator_knowledge
+            ensure_hub_orchestrator_knowledge()
+        except Exception:
+            logger.warning("Failed to attach platform-docs knowledge to Hub Orchestrator.")
         return False
 
     seed = _load_seed_data()

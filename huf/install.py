@@ -200,6 +200,12 @@ def after_migrate():
 		logger.warning(f"Failed to seed ERPNext docs knowledge after migrate: {e!s}")
 
 	try:
+		from huf.ai.app_seeding.hub_platform_knowledge_seed import seed_hub_platform_knowledge
+		seed_hub_platform_knowledge()
+	except Exception as e:
+		logger.warning(f"Failed to seed Huf platform docs knowledge after migrate: {e!s}")
+
+	try:
 		from huf.ai.app_seeding.seeder import seed_all
 		results = list(seed_all())
 		seed_logger = frappe.logger("app_seeding")

@@ -1397,6 +1397,85 @@ BUILDER_TOOLS = [
 		],
 	},
 	{
+		"tool_name": "list_automations",
+		"description": (
+			"List Automations (read-only): recurring or triggered agent runs, e.g. a daily "
+			"report. Use before draft_automation to check whether one already covers the "
+			"request. Search 'huf-automations-guide' via knowledge_search for scheduling "
+			"details (Interval/Cron, Doc Event, Webhook) before proposing a schedule."
+		),
+		"function_path": "huf.ai.tools.hub_automation.list_automations",
+		"category": "Builder",
+		"parameters": [
+			_p("status", description="Filter by status: Draft, Active, Paused, Error, Archived. Leave empty for all."),
+			_p("limit", type="integer", description="Max number of automations to return (default 20)"),
+		],
+	},
+	{
+		"tool_name": "draft_automation",
+		"description": (
+			"Create an Automation that runs an Agent on an instruction, optionally on a "
+			"recurring schedule (e.g. 'set up a daily Sales Register report'). Two-phase: "
+			"call with confirm=false to preview, confirm=true to create. Always created in "
+			"Draft status; call activate_automation to make it run. Search "
+			"'huf-automations-guide' via knowledge_search first for scheduling patterns."
+		),
+		"function_path": "huf.ai.tools.hub_automation.draft_automation",
+		"category": "Builder",
+		"parameters": [
+			_p("automation_name", required=True, description="Unique human-readable name for the automation"),
+			_p("agent", required=True, description="Name of the Agent this automation runs as"),
+			_p("instruction", required=True, description="Instruction text sent to the agent on each run"),
+			_p("schedule", description="Recurring schedule: Hourly, Daily, Weekly, Monthly, or Yearly. Omit for a one-off/manual automation."),
+			_p("confirm", type="boolean", description="false to preview, true to create"),
+		],
+	},
+	{
+		"tool_name": "activate_automation",
+		"description": (
+			"Move a Draft or Paused Automation to Active so it actually runs on its schedule "
+			"or trigger. Two-phase: confirm=false to preview, confirm=true to apply."
+		),
+		"function_path": "huf.ai.tools.hub_automation.activate_automation",
+		"category": "Builder",
+		"parameters": [
+			_p("automation_name", required=True, description="Name of the Automation to activate"),
+			_p("confirm", type="boolean", description="false to preview, true to activate"),
+		],
+	},
+	{
+		"tool_name": "list_gateways",
+		"description": (
+			"List Gateways (read-only): connected channels like WhatsApp, Telegram, Slack. "
+			"Use before draft_gateway to check whether one already exists for the requested "
+			"provider."
+		),
+		"function_path": "huf.ai.tools.hub_gateway.list_gateways",
+		"category": "Builder",
+		"parameters": [
+			_p("limit", type="integer", description="Max number of gateways to return (default 20)"),
+		],
+	},
+	{
+		"tool_name": "draft_gateway",
+		"description": (
+			"Create a Gateway scaffold for a channel provider (WhatsApp, Messenger, Instagram, "
+			"Telegram, Slack, Email, Google Chat, Microsoft Teams), e.g. 'set up WhatsApp for "
+			"me'. Two-phase: confirm=false to preview, confirm=true to create -- created "
+			"disabled with Pairing admission; the user finishes credentials in the Gateway "
+			"record's Integration Settings themselves (this tool never handles secrets). "
+			"Search 'huf-gateways-guide' via knowledge_search for the exact per-provider setup "
+			"steps to relay to the user before and after creating it."
+		),
+		"function_path": "huf.ai.tools.hub_gateway.draft_gateway",
+		"category": "Builder",
+		"parameters": [
+			_p("provider", required=True, description="One of: WhatsApp, Messenger, Instagram, Telegram, Slack, Email, Google Chat, Microsoft Teams"),
+			_p("gateway_name", required=True, description="Unique human-readable name for the gateway"),
+			_p("confirm", type="boolean", description="false to preview, true to create"),
+		],
+	},
+	{
 		"tool_name": "get_agent",
 		"description": (
 			"Get a single Agent's summary (read-only) — agent_name, description, provider, "
