@@ -1416,8 +1416,11 @@ BUILDER_TOOLS = [
 		"description": (
 			"Create an Automation that runs an Agent on an instruction, optionally on a "
 			"recurring schedule (e.g. 'set up a daily Sales Register report'). Two-phase: "
-			"call with confirm=false to preview, confirm=true to create. Always created in "
-			"Draft status; call activate_automation to make it run. Search "
+			"call with confirm=false to preview, confirm=true to create. NOTHING IS CREATED "
+			"until you call this with confirm=true -- omitting confirm, or leaving it false, "
+			"always returns created=false even if the user already said yes in chat; check "
+			"the result's 'created' field and only tell the user it exists if created=true. "
+			"Always created in Draft status; call activate_automation to make it run. Search "
 			"'huf-automations-guide' via knowledge_search first for scheduling patterns."
 		),
 		"function_path": "huf.ai.tools.hub_automation.draft_automation",
@@ -1434,7 +1437,8 @@ BUILDER_TOOLS = [
 		"tool_name": "activate_automation",
 		"description": (
 			"Move a Draft or Paused Automation to Active so it actually runs on its schedule "
-			"or trigger. Two-phase: confirm=false to preview, confirm=true to apply."
+			"or trigger. Two-phase: confirm=false to preview, confirm=true to apply. Status "
+			"does not change until confirm=true; check the result's 'status_changed' field."
 		),
 		"function_path": "huf.ai.tools.hub_automation.activate_automation",
 		"category": "Builder",
@@ -1472,7 +1476,7 @@ BUILDER_TOOLS = [
 		"parameters": [
 			_p("provider", required=True, description="One of: WhatsApp, Messenger, Instagram, Telegram, Slack, Email, Google Chat, Microsoft Teams"),
 			_p("gateway_name", required=True, description="Unique human-readable name for the gateway"),
-			_p("confirm", type="boolean", description="false to preview, true to create"),
+			_p("confirm", type="boolean", description="NOTHING IS CREATED until this is true -- a user saying 'yes' in chat is not enough on its own, you must resend this call with confirm=true. Check the result's 'created' field before telling the user it exists."),
 		],
 	},
 	{
