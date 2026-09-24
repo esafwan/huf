@@ -22,7 +22,12 @@ from .tool_functions import (
     cancel_document,
 	delete_document,
 )
-from .conversation_manager import ConversationManager, safe_history_slice, safe_history_split
+from .conversation_manager import (
+	ConversationManager,
+	get_tool_exchange_candidates,
+	safe_history_slice,
+	safe_history_split,
+)
 from .run import RunProvider
 from huf.ai.knowledge.context_builder import build_knowledge_context, inject_knowledge_context
 from huf.ai.providers.litellm import _normalize_model_name, ProviderUnavailableError
@@ -50,7 +55,19 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
-def _resolve_effective_model(agent_doc, model=None, provider=None):
+def _resolve_effective_model(
+    agent_doc,
+    model=None,
+    provider=None,
+    *,
+    user=None,
+    conversation=None,
+    agent_run=None,
+    request_text=None,
+    run_context=None,
+    override_source="caller_override",
+    selection_context=None,
+):
     """Resolve the effective provider and model for an agent run.
 
     Args:
@@ -58,6 +75,32 @@ def _resolve_effective_model(agent_doc, model=None, provider=None):
         model: Optional AI Model link name to override the agent's default model.
         provider: Optional provider link name. If omitted and model is provided,
             the provider is resolved from the AI Model doc.
+        user, conversation, agent_run, request_text, run_context: Best-effort context for
+            the Model Routing decision surface (PLAN.md §3.6, IP §12). All optional; a caller
+            that omits them still gets routing, just with a thinner ``Decision Call`` origin.
+        override_source: What to record as ``model_selection_source`` (T1.21) when ``model``
+            or ``provider`` was already supplied by the caller -- ``"caller_override"`` (the
+            default) or ``"orchestration_override"`` for a higher-level router that resolved
+            its own model before calling in. Ignored when routing runs (source is then always
+            ``"decision_policy"``) or when neither caller nor routing produced a model
+            (``"agent_default"``).
+        selection_context: Optional dict the caller supplies to receive
+            ``{"model_selection_source": ..., "decision_call": ...}`` after this call. The
+            return tuple's shape is unchanged so existing callers that unpack three values
+            (``agent_stream_renderer.py``, ``agent_chat.py``) keep working untouched.
+
+    Model Routing (IP §12, D14, D18): only when both ``model`` and ``provider`` are omitted --
+    i.e. the caller passed no override, direct or already-resolved-and-forwarded -- do we ask
+    ``huf.ai.decision.model_routing.route_agent_model`` for an automatic pick. It is the only
+    source of automatic candidates (never widened beyond the Agent's own default + its enabled
+    ``Agent Allowed Model`` rows, and never a Decision-only model); any error, timeout, Shadow,
+    disabled binding, or budget exhaustion falls back to the Agent's configured default exactly
+    as if no binding existed, and RunBudget is untouched either way. Because every internal
+    caller in this module that re-resolves an already-picked model (``_execute_agent_run``,
+    ``AgentManager.__init__``) always passes a concrete ``model``/``provider`` forward, routing
+    can only ever fire once per run, at the first resolution (``run_agent_sync`` /
+    ``run_agent_stream``), keeping sync and stream on the same resolved route and avoiding a
+    second (and billed) decision call for the same turn.
 
     Returns:
         Tuple of (provider_link, model_link, model_name).
@@ -65,6 +108,32 @@ def _resolve_effective_model(agent_doc, model=None, provider=None):
     Raises:
         frappe.ValidationError: if the override model or its provider is missing/invalid.
     """
+    selection_source = "agent_default"
+    decision_call = None
+
+    if model is None and provider is None:
+        from huf.ai.decision.model_routing import route_agent_model
+
+        routed, decision_call = route_agent_model(
+            agent_doc,
+            user=user,
+            conversation=conversation,
+            agent_run=agent_run,
+            request_text=request_text,
+            run_context=run_context,
+        )
+        if routed is not None:
+            model = routed.model
+            if routed.provider:
+                provider = routed.provider
+            selection_source = "decision_policy"
+    else:
+        selection_source = override_source
+
+    if selection_context is not None:
+        selection_context["model_selection_source"] = selection_source
+        selection_context["decision_call"] = decision_call
+
     effective_model = model if model else agent_doc.model
     if not effective_model:
         frappe.throw(_("Agent model is not configured"))
@@ -113,9 +182,23 @@ def _resolve_effective_model(agent_doc, model=None, provider=None):
 
 class AgentManager:
     """Manages the creation and execution of agents."""
-    def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None):
+    def __init__(
+        self,
+        agent_name,
+        file_handler=None,
+        provider_override=None,
+        model_override=None,
+        conversation_id=None,
+        agent_run_id=None,
+        request_text=None,
+    ):
         self.agent_doc = frappe.get_cached_doc("Agent", agent_name)
         self.conversation_id = conversation_id
+        # T4.13: best-effort current-turn context for the Tool/Skill/Procedure Selection
+        # decision surfaces built in _setup_tools() below -- both optional, both None for
+        # any caller that predates this (unchanged behavior: no binding, no state gap fix).
+        self.agent_run_id = agent_run_id
+        self.request_text = request_text
         (
             self.effective_provider,
             self.effective_model,
@@ -212,6 +295,8 @@ class AgentManager:
                 model_name=self.effective_model,
                 conversation_id=self.conversation_id,
                 agent_name=self.agent_doc.name,
+                agent_run_id=self.agent_run_id,
+                request_text=self.request_text,
             )
             if agent_tools:
                 self.tools.extend(agent_tools)
@@ -262,7 +347,12 @@ class AgentManager:
         try:
             from huf.ai.skills.loader import create_list_skills_tool
 
-            list_skills_tool = create_list_skills_tool(self.agent_doc.agent_name)
+            list_skills_tool = create_list_skills_tool(
+                self.agent_doc.agent_name,
+                conversation_id=self.conversation_id,
+                agent_run_id=self.agent_run_id,
+                request_text=self.request_text,
+            )
             if list_skills_tool:
                 existing_names = {tool.name for tool in self.tools}
                 if list_skills_tool.name not in existing_names:
@@ -309,6 +399,71 @@ class AgentManager:
         except (ImportError, AttributeError, TypeError, ValueError, RuntimeError) as e:
             logger.warning(f"Failed to load knowledge tools: {e!s}")
             self.tool_setup_warnings.append(f"knowledge tools: {e!s}")
+
+        # Add the `decide` tool (D9, Agent Tool surface, PLAN.md §3.6) -- registered only
+        # when the Agent has at least one enabled Agent Tool binding (Enforce or Shadow)
+        # AND the site kill switch is on, so an agent with no such binding (the overwhelming
+        # majority today) pays no import/query cost and its tool list is byte-identical to
+        # before this surface existed.
+        try:
+            from typing import Literal
+
+            from huf.ai.decision.decide_tool import decide_tool_enabled, get_agent_tool_bindings, run_decide
+            from huf.ai.decision.types import DecisionOrigin
+
+            if decide_tool_enabled(self.agent_doc):
+                bound_policies = tuple(sorted(get_agent_tool_bindings(self.agent_doc).keys()))
+                # Restrict the JSON schema to the bound policy names (not just documented in
+                # prose) so the model cannot name a policy that was never bound (D9).
+                PolicyName = Literal[bound_policies]
+                origin = DecisionOrigin(
+                    origin_type="Agent Run",
+                    agent=self.agent_doc.name,
+                    conversation=self.conversation_id,
+                    owner_user=getattr(frappe.session, "user", None),
+                )
+                decide_doc = (
+                    "Ask a bound Decision Policy an advisory question. Never grants "
+                    "permission and has no side effects -- use your own judgement about "
+                    "the result. state is the text describing what you want a decision "
+                    "about. candidates is an optional JSON array string of "
+                    "{\"id\": str, \"description\": str} objects; required only for "
+                    "policies that ask you to choose among options, ignored otherwise."
+                )
+
+                @function_tool
+                def decide(policy: PolicyName, state: str, candidates: str | None = None) -> str:
+                    parsed_candidates = None
+                    if candidates:
+                        try:
+                            parsed_candidates = json.loads(candidates)
+                        except (TypeError, ValueError):
+                            return json.dumps(
+                                {
+                                    "status": "error",
+                                    "answer": None,
+                                    "confidence": None,
+                                    "error": "candidates must be a JSON array of {id, description} objects",
+                                }
+                            )
+                    result = run_decide(
+                        self.agent_doc,
+                        policy=policy,
+                        state=state,
+                        candidates=parsed_candidates,
+                        origin=origin,
+                    )
+                    return json.dumps(result)
+
+                decide.description = decide_doc
+
+                existing_names = {tool.name for tool in self.tools}
+                if decide.name not in existing_names:
+                    self.tools.append(decide)
+                    self.tool_sources[decide.name] = "internal_capability"
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError) as e:
+            logger.warning(f"Failed to load decide tool: {e!s}")
+            self.tool_setup_warnings.append(f"decide tool: {e!s}")
 
     def _setup_client(self):
         """Configure OpenAI provider from the AI Provider doc"""
@@ -1133,6 +1288,68 @@ def _history_without_pending_user_turn(history, skip_user_message: bool):
 	return history
 
 
+def _apply_context_relevance_compaction(
+	agent_doc,
+	conversation_name: str,
+	history: list,
+	*,
+	agent_name: str,
+	agent_run: str | None,
+) -> list:
+	"""T8.04 -- Context Relevance (PLAN.md §3.6, I-DR1). Shared by the sync (run_agent_execution)
+	and streaming (stream_agent_response) history-build paths.
+
+	Builds the raw tool-exchange candidate list (``huf.ai.conversation_manager
+	.get_tool_exchange_candidates``, which already excludes nothing itself -- it only reports
+	status/error/pending-approval/recency/shared-turn per exchange) and hands it to
+	``huf.ai.decision.context_relevance.compact_context``, which applies the hard eligibility
+	constraints and, only on a confidently-irrelevant Enforce result, narrows the returned id set.
+	Off / no binding / Shadow / any non-success result returns every input id unchanged, so
+	``history`` comes back byte-identical to the input in that case (D14, D18 -- this surface is
+	never offered Advise).
+
+	Removing a dropped exchange's ``[start, end]`` span from ``history`` can never split a
+	tool_call/tool-result pair: ``get_tool_exchange_candidates`` marks any exchange that shares
+	its assistant turn with another tool call as ``shared_turn`` and ``compact_context`` treats
+	that as ineligible, so every span actually removed here is self-contained.
+
+	Never raises past this point on its own account beyond what ``compact_context`` and
+	``get_tool_exchange_candidates`` already guard; the one call site each of the two paths uses
+	wraps this in its own try/except as an extra safety net (this function's failure must never
+	block a run).
+	"""
+	exchange_candidates = get_tool_exchange_candidates(conversation_name, history)
+	if not exchange_candidates:
+		return history
+
+	from huf.ai.decision.context_relevance import compact_context
+	from huf.ai.decision.types import DecisionOrigin
+
+	kept_ids, _decision_call = compact_context(
+		agent_doc,
+		exchange_candidates,
+		DecisionOrigin(
+			origin_type="Agent Run",
+			agent=agent_name,
+			agent_run=agent_run,
+			conversation=conversation_name,
+			owner_user=frappe.session.user,
+		),
+	)
+	if len(kept_ids) == len(exchange_candidates):
+		return history
+
+	kept = set(kept_ids)
+	drop_indexes = set()
+	for candidate in exchange_candidates:
+		if candidate["id"] in kept:
+			continue
+		drop_indexes.update(range(candidate["start"], candidate["end"] + 1))
+	if not drop_indexes:
+		return history
+	return [msg for idx, msg in enumerate(history) if idx not in drop_indexes]
+
+
 def _link_preexisting_user_message(conversation_name: str, run_name: str):
 	"""Link an existing unlinked user message in a conversation to the newly created Agent Run."""
 	if not conversation_name or not run_name:
@@ -1268,10 +1485,19 @@ def run_agent_sync(
                     frappe.PermissionError,
                 )
 
+    # Model Routing (IP §12) fires here -- the earliest point in the sync path, before the
+    # conversation/Agent Run exist -- so its own origin.conversation/agent_run are best-effort
+    # None (see _resolve_effective_model's docstring). selection_context is read below once
+    # run_doc_data is being built, and the concrete model this call resolves to is threaded
+    # through to _execute_agent_run's own (non-routing) re-resolution.
+    model_selection_context = {}
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
         model=model,
         provider=provider,
+        user=frappe.session.user,
+        request_text=prompt,
+        selection_context=model_selection_context,
     )
 
     conv_manager = ConversationManager(
@@ -1342,6 +1568,7 @@ def run_agent_sync(
         "prompt_template": resolved_prompt_template,
         "model": resolved_model,
         "provider": resolved_provider,
+        "model_selection_source": model_selection_context.get("model_selection_source", "agent_default"),
         "parent_run": parent_run_id,
         "is_child": 1 if parent_run_id else 0,
         "agent_orchestration": orchestration_id,
@@ -1728,6 +1955,78 @@ def _execute_agent_run(
         history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
         history = _history_without_pending_user_turn(history, user_message_persisted)
 
+        # === T8.04: Context Relevance (PLAN.md §3.6 "Context Relevance" row, D6, D9, D14, D18,
+        # I-DR1) — additive, self-contained block. Drops only confidently-irrelevant, already-
+        # completed old tool exchanges from ``history`` before the run; anything recent, errored,
+        # or tied to a pending approval is never even offered as a candidate (built by
+        # ``conversation_manager.get_tool_exchange_candidates``, re-checked by
+        # ``compact_context`` itself). Off / no binding / Shadow / any decision error, timeout,
+        # or budget-exceeded result leaves ``history`` byte-identical to today. See
+        # huf/ai/decision/context_relevance.py for the full contract. === start ===
+        try:
+            history = _apply_context_relevance_compaction(
+                agent_doc,
+                conversation.name,
+                history,
+                agent_name=agent_name,
+                agent_run=run_doc.name,
+            )
+        except Exception:
+            frappe.log_error(title="context_relevance:run_agent_execution", message=frappe.get_traceback())
+        # === T8.04: Context Relevance — end ===
+
+        # T8.03: Input Guardrail (PLAN.md §3.6, §3.19) — the earliest point before the run
+        # starts, judged against the raw user prompt. Skipped for internal silent triggers
+        # (sub-agent wake-ups, not attacker-controlled user text). A "safe"/pass verdict is
+        # never used to skip or widen any permission/capability check above this point
+        # (I-DR1, P3) — it can only turn an otherwise-allowed run into a blocked one.
+        if prompt and not str(prompt).startswith("[SILENT_TRIGGER]"):
+            from huf.ai.decision.guardrails import check_input_guardrail
+            from huf.ai.decision.types import DecisionOrigin
+
+            input_verdict = check_input_guardrail(
+                agent_doc,
+                prompt,
+                DecisionOrigin(
+                    origin_type="Agent Run",
+                    agent=agent_name,
+                    agent_run=run_doc.name,
+                    conversation=conversation.name,
+                    owner_user=frappe.session.user,
+                ),
+                conversation_id=conversation.name,
+                agent_run_id=run_doc.name,
+            )
+            if input_verdict.action == "block":
+                blocked_message = input_verdict.message or _("Your message could not be processed.")
+                blocked_agent_message = conv_manager.add_message(
+                    conversation, "agent", blocked_message, resolved_provider, resolved_model, agent_name, run_doc.name
+                )
+                frappe.db.set_value("Agent Run", run_doc.name, {
+                    "status": "Success",
+                    "response": blocked_message,
+                    "prompt": prompt,
+                    "model": resolved_model,
+                    "provider": resolved_provider,
+                    "end_time": now_datetime(),
+                }, update_modified=True)
+                _emit_run_lifecycle_event(
+                    run_doc, conversation, "success",
+                    {"response": blocked_message, "agent_message_id": getattr(blocked_agent_message, "name", None)},
+                )
+                safe_commit()
+                return {
+                    "success": True,
+                    "response": blocked_message,
+                    "client_side_tool_calls": [],
+                    "structured": None,
+                    "provider": resolved_provider,
+                    "agent_run_id": run_doc.name,
+                    "conversation_id": conversation.name,
+                    "session_id": conv_manager.session_id,
+                    "guardrail_blocked": True,
+                }
+
         # Check for multi-run orchestration mode
         # Skip if already called from orchestration to prevent infinite loop
         if agent_doc.enable_multi_run and channel_id not in ("orchestration", "orchestration_planning"):
@@ -1765,6 +2064,8 @@ def _execute_agent_run(
             provider_override=resolved_provider,
             model_override=resolved_model,
             conversation_id=conversation_id,
+            agent_run_id=run_doc.name,
+            request_text=prompt,
         )
 
         if manager.tool_setup_warnings:
@@ -1828,6 +2129,11 @@ def _execute_agent_run(
             "agent_run_id": run_doc.name,
             "prompt_cache_options": resolved_prompt_cache,
             "files": files,
+            # T4.13: current turn's request text -- threaded through so the Tool/Skill/
+            # Procedure Selection decision surfaces' state includes what the user actually
+            # asked (huf.ai.sdk_tools._merge_run_context injects it into tool-call kwargs
+            # under the same key; see huf.ai.decision.agent_surfaces.build_surface_state).
+            "request_text": prompt,
         }
 
         context_strategy = agent_doc.context_strategy or "Summarize"
@@ -1948,6 +2254,8 @@ def _execute_agent_run(
             "agent_run_id": run_doc.name,
             "prompt_cache_options": resolved_prompt_cache,
             "files": files,
+            # T4.13: see the matching context dict above for why this is here.
+            "request_text": prompt,
         }
         async def _run_with_mcp_pool():
             from huf.ai.mcp_client import mcp_session_pool
@@ -2113,6 +2421,37 @@ def _execute_agent_run(
                     )
 
         final_output = getattr(result, "final_output", str(result))
+
+        # T8.03: Output Guardrail + Output Verification (PLAN.md §3.6, §3.19) — after the
+        # final output, before it is persisted to the conversation or returned to the
+        # caller. Usage/cost accounting below still reflects the real provider call
+        # (billing is not affected by a guardrail verdict); a block only substitutes the
+        # persisted/returned text. A "safe"/pass verdict never skips or widens any
+        # permission/capability check (I-DR1, P3).
+        from huf.ai.decision.guardrails import check_output_guardrail, check_output_verification
+        from huf.ai.decision.types import DecisionOrigin as _GuardrailOrigin
+
+        _output_guardrail_origin = _GuardrailOrigin(
+            origin_type="Agent Run",
+            agent=agent_name,
+            agent_run=run_doc.name,
+            conversation=conversation.name,
+            owner_user=frappe.session.user,
+        )
+        _output_verdict = check_output_guardrail(
+            agent_doc, final_output, _output_guardrail_origin,
+            conversation_id=conversation.name, agent_run_id=run_doc.name,
+        )
+        if _output_verdict.action != "block":
+            # Only run verification when the guardrail itself did not already block --
+            # no need to spend a second decision call once the output is withheld.
+            _output_verdict = check_output_verification(
+                agent_doc, final_output, _output_guardrail_origin,
+                conversation_id=conversation.name, agent_run_id=run_doc.name,
+            )
+        if _output_verdict.action == "block":
+            final_output = _output_verdict.message or _("This response could not be delivered.")
+
         usage = getattr(result, "usage", None)
         cost = getattr(result, "cost", 0)
         input_tokens = 0
@@ -3000,10 +3339,20 @@ async def run_agent_stream(
             provider = None
             model = None
 
+        # Model Routing (IP §12) fires here -- the same gate and candidate source as the sync
+        # path's first resolution in run_agent_sync, so sync and stream land on the same route
+        # for an equivalent call. The conversation already exists at this point in the stream
+        # path (unlike sync), so its origin is a little richer; still best-effort (agent_run
+        # doesn't exist yet either way).
+        model_selection_context = {}
         resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
             agent_doc,
             model=model,
             provider=provider,
+            user=frappe.session.user,
+            conversation=conversation.name,
+            request_text=prompt,
+            selection_context=model_selection_context,
         )
 
         # Persist the effective model override on the conversation so subsequent
@@ -3016,6 +3365,23 @@ async def run_agent_stream(
 
         history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
         history = _history_without_pending_user_turn(history, skip_user_message)
+
+        # === T8.04: Context Relevance (PLAN.md §3.6 "Context Relevance" row, D6, D9, D14, D18,
+        # I-DR1) — additive, self-contained block (streaming path; see run_agent_execution's copy
+        # of this comment for the full contract, and _apply_context_relevance_compaction's
+        # docstring for what it guarantees). No Agent Run exists yet on this path, so the origin
+        # carries no ``agent_run``. === start ===
+        try:
+            history = _apply_context_relevance_compaction(
+                agent_doc,
+                conversation.name,
+                history,
+                agent_name=agent_name,
+                agent_run=None,
+            )
+        except Exception:
+            frappe.log_error(title="context_relevance:stream_agent_response", message=frappe.get_traceback())
+        # === T8.04: Context Relevance — end ===
 
         if client_idempotency_key:
             # Mirror run_agent_sync's dedupe: a retried streaming request for
@@ -3054,7 +3420,8 @@ async def run_agent_stream(
             "prompt": prompt,
             "prompt_template": resolved_prompt_template,
             "model": resolved_model,
-            "provider": resolved_provider
+            "provider": resolved_provider,
+            "model_selection_source": model_selection_context.get("model_selection_source", "agent_default"),
         }
         if client_idempotency_key:
             run_doc_data["idempotency_key"] = client_idempotency_key
@@ -3067,6 +3434,53 @@ async def run_agent_stream(
             _link_preexisting_user_message(conversation.name, run_doc.name)
         run_doc.db_set("start_time", now_datetime())
         safe_commit()
+
+        # T8.03: Input Guardrail (PLAN.md §3.6, §3.19) — mirrors the sync path's check in
+        # ``_execute_agent_run`` (same skip for internal silent triggers, though
+        # ``run_agent_stream`` is not itself used for those today; kept for defense in
+        # depth). A "safe"/pass verdict never skips or widens any permission/capability
+        # check already enforced above (I-DR1, P3).
+        if prompt and not str(prompt).startswith("[SILENT_TRIGGER]"):
+            from huf.ai.decision.guardrails import check_input_guardrail
+            from huf.ai.decision.types import DecisionOrigin as _InputGuardrailOrigin
+
+            input_verdict = check_input_guardrail(
+                agent_doc,
+                prompt,
+                _InputGuardrailOrigin(
+                    origin_type="Agent Run",
+                    agent=agent_name,
+                    agent_run=run_doc.name,
+                    conversation=conversation.name,
+                    owner_user=frappe.session.user,
+                ),
+                conversation_id=conversation.name,
+                agent_run_id=run_doc.name,
+            )
+            if input_verdict.action == "block":
+                blocked_message = input_verdict.message or _("Your message could not be processed.")
+                blocked_agent_message = conv_manager.add_message(
+                    conversation, "agent", blocked_message, resolved_provider, resolved_model, agent_name, run_doc.name
+                )
+                frappe.db.set_value("Agent Run", run_doc.name, {
+                    "status": "Success",
+                    "response": blocked_message,
+                    "end_time": now_datetime(),
+                }, update_modified=True)
+                safe_commit()
+                yield {
+                    "type": "complete",
+                    "success": True,
+                    "response": blocked_message,
+                    "full_response": blocked_message,
+                    "agent_run_id": run_doc.name,
+                    "conversation_id": conversation.name,
+                    "agent_message_id": getattr(blocked_agent_message, "name", None),
+                    "session_id": conv_manager.session_id,
+                    "provider": resolved_provider,
+                    "guardrail_blocked": True,
+                }
+                return
 
         # Update agent stats
         total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name})
@@ -3083,6 +3497,8 @@ async def run_agent_stream(
             provider_override=resolved_provider,
             model_override=resolved_model,
             conversation_id=conversation.name,
+            agent_run_id=run_doc.name,
+            request_text=prompt,
         )
 
         if manager.tool_setup_warnings:
@@ -3113,6 +3529,8 @@ async def run_agent_stream(
             "prompt_cache_options": resolved_prompt_cache,
             "_tool_call_message_map": tool_call_message_map,
             "files": files,
+            # T4.13: see the matching context dict earlier in this module for why this is here.
+            "request_text": prompt,
         }
 
         stored_summary = conv_manager.get_stored_summary(conversation.name)
@@ -3340,6 +3758,38 @@ async def run_agent_stream(
                             "conversation_id": conversation.name
                         }
                         return
+
+                    # T8.03: Output Guardrail + Output Verification (PLAN.md §3.6, §3.19) —
+                    # after the final output, before it is persisted or the "complete" frame
+                    # is sent. Known streaming limitation: individual "delta" chunks were
+                    # already sent to the client as they arrived, so a block here withholds
+                    # the persisted record and the final frame but cannot retract deltas
+                    # already streamed — the same trade-off every token-streaming guardrail
+                    # implementation makes; PLAN.md's insertion point ("after final output")
+                    # is honored at the completion boundary. Usage/cost accounting below
+                    # still reflects the real provider call. A "safe"/pass verdict never
+                    # skips or widens any permission/capability check (I-DR1, P3).
+                    from huf.ai.decision.guardrails import check_output_guardrail, check_output_verification
+                    from huf.ai.decision.types import DecisionOrigin as _StreamGuardrailOrigin
+
+                    _stream_guardrail_origin = _StreamGuardrailOrigin(
+                        origin_type="Agent Run",
+                        agent=agent_name,
+                        agent_run=run_doc.name,
+                        conversation=conversation.name,
+                        owner_user=frappe.session.user,
+                    )
+                    _stream_output_verdict = check_output_guardrail(
+                        agent_doc, full_response, _stream_guardrail_origin,
+                        conversation_id=conversation.name, agent_run_id=run_doc.name,
+                    )
+                    if _stream_output_verdict.action != "block":
+                        _stream_output_verdict = check_output_verification(
+                            agent_doc, full_response, _stream_guardrail_origin,
+                            conversation_id=conversation.name, agent_run_id=run_doc.name,
+                        )
+                    if _stream_output_verdict.action == "block":
+                        full_response = _stream_output_verdict.message or _("This response could not be delivered.")
 
                     usage = chunk.get("usage", {})
 
