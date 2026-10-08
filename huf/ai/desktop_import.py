@@ -33,7 +33,7 @@ def import_conversation_capabilities():
 		"import_conversation": IMPORT_VERSION,
 		"max_messages": MAX_MESSAGES,
 		"max_content_chars": MAX_CONTENT_CHARS,
-		"delete_imported": 1,
+		"delete_imported": 1 if frappe.has_permission("Agent Conversation", "delete") else 0,
 	}
 
 
@@ -131,7 +131,12 @@ def delete_imported_conversation(conversation_id: str, client_conversation_id: s
 	name = _find_conversation(external_id)
 	if not name or name != conversation_id:
 		return {"success": True, "deleted": False}
-	frappe.delete_doc("Agent Conversation", name, ignore_permissions=False)
+	doc = frappe.get_doc("Agent Conversation", name)
+	doc.check_permission("delete")
+	# Agent Message links to the conversation, so delete_doc would raise LinkExistsError while any
+	# message remains. Permission was checked above; remove the messages, then the conversation.
+	frappe.db.delete("Agent Message", {"conversation": name})
+	frappe.delete_doc("Agent Conversation", name, ignore_permissions=True)
 	return {"success": True, "deleted": True}
 
 

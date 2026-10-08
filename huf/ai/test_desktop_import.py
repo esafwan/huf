@@ -1,5 +1,6 @@
 # See desktop-poc/plans/huf-sync-publish-contract.md
 import json
+import uuid
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -14,7 +15,9 @@ def _msgs(*pairs):
 class TestDesktopImport(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		self.cid = "11111111-2222-4333-8444-555555555555"
+		# Unique per test: IntegrationTestCase rolls back per class, not per test, so a shared id would leak
+		# imported conversations/messages between tests (order-dependent failures).
+		self.cid = str(uuid.uuid4())
 
 	def _import(self, messages, key="k1", **kw):
 		return di.import_conversation(self.cid, key, json.dumps(messages), title="T", **kw)
