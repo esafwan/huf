@@ -3,7 +3,11 @@ import json
 import uuid
 
 import frappe
-from frappe.tests import IntegrationTestCase
+
+try:  # Frappe v16
+	from frappe.tests import IntegrationTestCase
+except ImportError:  # Frappe v15
+	from frappe.tests.utils import FrappeTestCase as IntegrationTestCase
 
 from huf.ai import desktop_import as di
 
