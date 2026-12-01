@@ -253,7 +253,7 @@ export function addActionStep(
   const firstHandle = branchHandlesFor((config as { type?: string }).type)[0];
   const movedRoute: FlowEdgeRoute =
     isPathRouter((config as { type?: string }).type) ? 'option'
-      : (config as { type?: string }).type === 'foreach' ? 'next'
+      : (config as { type?: string }).type === 'foreach' || (config as { type?: string }).type === 'parallel' ? 'next'
         : firstHandle?.route ?? 'next';
 
   const newEdges = [

@@ -22,7 +22,7 @@ import type {
 } from '@/types/flow.types';
 import type { BackendFlowGraph, BackendNode, BackendNodeType } from './flowApi';
 import { layoutWhenUnplaced } from '../lib/flow/flowLayout';
-import { NODE_TYPE_TO_TRIGGER, REQUIRED_CONFIG_KEYS, TRIGGER_CONFIG_KEYS, TRIGGER_TO_NODE_TYPE, gatewayConfigOut, getDefaultIcon, storedNodeTitle } from './flow/serializerTables';
+import { NODE_TYPE_TO_TRIGGER, REQUIRED_CONFIG_KEYS, TRIGGER_CONFIG_KEYS, TRIGGER_TO_NODE_TYPE, deserializeParallelEdges, gatewayConfigOut, getDefaultIcon, serializeParallelConfig, storedNodeTitle } from './flow/serializerTables';
 import { endOutcomeConfig } from './flow/endOutcome'; import { defaultContract, deriveContract, placeholderFingerprint } from './flow/flowContract';
 
 export { defaultContract };
@@ -38,6 +38,7 @@ export const ACTION_TO_BACKEND_TYPE: Record<ActionType, BackendNodeType> = {
     'human.approval': 'human.approval',
     'condition': 'condition',
     'foreach': 'foreach',
+    'parallel': 'parallel',
     'validate': 'validate',
     'transform': 'transform',
     'state-get': 'state.get',
@@ -66,6 +67,7 @@ const ROUTING_KEYS: Partial<Record<BackendNodeType, string[]>> = {
     'router.decision': ['options'],
     'human.approval': ['approve_next', 'reject_next', 'timeout_next'],
     'foreach': ['body'],
+    'parallel': ['branches'],
     'split': ['options'],
     // Hand to a person: its "When time runs out" step is the Timed out connection on the canvas.
     ['handoff' as BackendNodeType]: ['timeout_next'],
@@ -76,12 +78,12 @@ const NO_NEXT_TYPES = new Set<string>(['condition', 'router.llm', 'router.decisi
 
 /** Valid values of a handle id / edge route other than 'next'. */
 export const FLOW_EDGE_ROUTES: readonly FlowEdgeRoute[] = [
-    'next', 'error', 'true', 'false', 'option', 'default', 'approve', 'reject', 'timeout', 'body', 'fallback',
+    'next', 'error', 'true', 'false', 'option', 'default', 'approve', 'reject', 'timeout', 'body', 'branch', 'fallback',
 ];
 
 const ROUTE_LABELS: Partial<Record<FlowEdgeRoute, string>> = {
     error: 'On error', true: 'True', false: 'False', default: 'Default',
-    approve: 'Approved', reject: 'Rejected', timeout: 'Timed out', body: 'Each item', fallback: "Can't tell",
+    approve: 'Approved', reject: 'Rejected', timeout: 'Timed out', body: 'Each item', branch: 'Branch', fallback: "Can't tell",
 };
 
 /** Route of a canvas edge: `data.route`, else the source handle id, else 'next'. */
@@ -253,6 +255,9 @@ function serializeNode(node: FlowNode, outgoing: FlowEdge[], nextOf: Map<string,
             if (body.length) config.body = body;
             break;
         }
+        case 'parallel':
+            serializeParallelConfig(config, byRoute('branch'), nextOf, walkChain);
+            break;
         case 'output':
             if (config.value === undefined) config.value = null;
             break;
@@ -481,6 +486,9 @@ function deserializeEdgesForNode(node: BackendNode, byId: Map<string, BackendNod
         case 'foreach':
             heads((cfg.body as string[] | undefined) ?? []).forEach((id, index) => push(id, 'body', { index }));
             push(node.next, 'next');
+            break;
+        case 'parallel':
+            deserializeParallelEdges(cfg, node.next, heads, push);
             break;
         default:
             push(node.next, 'next');

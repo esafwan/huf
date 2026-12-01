@@ -78,7 +78,7 @@ from typing import Any
 
 from huf.ai.graph import transforms
 from huf.ai.graph.expressions import ExpressionError, parse_expression
-from huf.ai.graph.validation import step_checks
+from huf.ai.graph.validation import parallel_checks, step_checks
 from huf.ai.graph.checks.flow_step_checks import _check_app_trigger_on_error, _check_split_weights
 from huf.ai.graph.validation.result import GraphValidationError, ValidationError, ValidationResult
 from huf.ai.graph.validation.schema_stage import (  # noqa: F401 -- re-exported: other modules import these from here
@@ -140,8 +140,8 @@ FLOW_ONLY_NODE_TYPES: frozenset[str] = frozenset(
 	}
 ) | {"trigger.gateway", "trigger.whatsapp", "trigger.telegram"}  # chat triggers: huf/ai/flow/gateways
 
-# ``parallel`` is a Procedure-only node: Flow has no concurrent branches.
-FLOW_NODE_TYPES: frozenset[str] = (PROCEDURE_NODE_TYPES - {"parallel"}) | FLOW_ONLY_NODE_TYPES
+# Both Procedure and Flow support ``parallel`` concurrent branches.
+FLOW_NODE_TYPES: frozenset[str] = PROCEDURE_NODE_TYPES | FLOW_ONLY_NODE_TYPES
 
 def get_flow_node_types() -> frozenset[str]:
 	"""Built-in Flow step types plus those installed apps register through the ``huf_flow_nodes`` hook."""
@@ -240,6 +240,7 @@ def validate_graph(
 	errors.extend(_check_transform_ops(nodes))
 	errors.extend(_check_expressions(graph, nodes))
 	errors.extend(_check_references(nodes_by_id))
+	errors.extend(parallel_checks.check_parallel_rules(graph, nodes_by_id, _control_flow_targets, _entry_roots, _iter_value_references, _reference_root))
 	errors.extend(_check_limits_policy(graph))
 
 	envelope: dict | None = None

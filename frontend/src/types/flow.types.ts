@@ -58,6 +58,7 @@ export type ActionType =
   | 'human.approval'
   | 'condition'
   | 'foreach'
+  | 'parallel'
   | 'validate'
   | 'transform'
   | 'state-get'
@@ -217,6 +218,26 @@ export interface ForeachActionConfig {
   collect?: FlowReference;
   item_var?: string;
   index_var?: string;
+  mode?: 'sequential' | 'parallel';
+  max_parallel_calls?: number;
+  timeout_s?: number;
+}
+
+export type ParallelJoinPolicy = 'all' | 'any' | 'all_settled';
+export type ParallelBranchErrorPolicy = 'fail' | 'continue';
+
+export interface ParallelBranchOption {
+  label?: string;
+  timeout_s?: number;
+}
+
+export interface ParallelActionConfig {
+  type: 'parallel';
+  join?: ParallelJoinPolicy;
+  on_branch_error?: ParallelBranchErrorPolicy;
+  max_parallel_calls?: number;
+  branch_timeout_s?: number;
+  branch_options?: ParallelBranchOption[];
 }
 
 export interface ValidateAssertion {
@@ -343,6 +364,7 @@ export type ActionConfig =
   | HumanApprovalActionConfig
   | ConditionActionConfig
   | ForeachActionConfig
+  | ParallelActionConfig
   | ValidateActionConfig
   | TransformActionConfig
   | StateGetActionConfig
@@ -392,7 +414,7 @@ export interface EndOutcome {
  */
 export type FlowEdgeRoute =
   | 'next' | 'error' | 'true' | 'false' | 'option' | 'default'
-  | 'approve' | 'reject' | 'timeout' | 'body' | 'fallback';
+  | 'approve' | 'reject' | 'timeout' | 'body' | 'branch' | 'fallback';
 
 export interface FlowEdgeData {
   route?: FlowEdgeRoute;

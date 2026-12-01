@@ -504,7 +504,7 @@ describe('action cards (src/data/actions.ts)', () => {
   it('has a contract mapping for every card and no Execute Code card', () => {
     const ids = actionOptions.map((a) => a.id);
     expect(ids).not.toContain('code');
-    expect(ids).not.toContain('parallel');
+    expect(ids).toContain('parallel');
     // End is a real palette card but serializes to `output`, not a canvas action config.
     expect(ids.filter((id) => id !== 'end').sort()).toEqual(Object.keys(ACTION_CARD_CONTRACT).sort());
   });
@@ -521,5 +521,43 @@ describe('action cards (src/data/actions.ts)', () => {
     expect(ACTION_CARD_CONTRACT.slack.toolIds).toEqual(['slack_send_message', 'slack_send_thread_reply']);
     expect(ACTION_CARD_CONTRACT.sheets.toolIds).toEqual(['gsheets_read', 'gsheets_update', 'gsheets_create']);
     expect(ACTION_CARD_CONTRACT.file.toolIds).toEqual(['gdrive_list_files', 'gdrive_search_files', 'gdrive_get_file']);
+  });
+
+  it('round-trips parallel and parallel foreach nodes', () => {
+    const nodes: FlowNode[] = [
+      { id: 't', type: 'trigger', position: { x: 0, y: 0 }, data: { label: 'T', nodeType: 'trigger', configured: true, triggerConfig: { type: 'webhook', method: 'POST', secret: 'a'.repeat(32) } } },
+      { id: 'p', type: 'action', position: { x: 0, y: 100 }, data: { label: 'P', nodeType: 'action', configured: true, actionConfig: { type: 'parallel', join: 'any', on_branch_error: 'continue', max_parallel_calls: 3 } } },
+      { id: 'b1', type: 'action', position: { x: -100, y: 200 }, data: { label: 'B1', nodeType: 'action', configured: true, actionConfig: { type: 'transform', op: 'lower', input: {} } } },
+      { id: 'b2', type: 'action', position: { x: 100, y: 200 }, data: { label: 'B2', nodeType: 'action', configured: true, actionConfig: { type: 'transform', op: 'upper', input: {} } } },
+      { id: 'l', type: 'action', position: { x: 0, y: 300 }, data: { label: 'L', nodeType: 'action', configured: true, actionConfig: { type: 'foreach', items: { $from: 'input.items' }, mode: 'parallel', max_parallel_calls: 2, collect: { $from: 'b3' } } } },
+      { id: 'b3', type: 'action', position: { x: 0, y: 400 }, data: { label: 'B3', nodeType: 'action', configured: true, actionConfig: { type: 'transform', op: 'trim', input: {} } } },
+    ];
+    const edges: FlowEdge[] = [
+      { id: 'e1', source: 't', target: 'p', data: { route: 'next' } },
+      { id: 'e2', source: 'p', target: 'b1', data: { route: 'branch' } },
+      { id: 'e3', source: 'p', target: 'b2', data: { route: 'branch' } },
+      { id: 'e4', source: 'p', target: 'l', data: { route: 'next' } },
+      { id: 'e5', source: 'l', target: 'b3', data: { route: 'body' } },
+    ];
+    const graph = serializeFlow({
+      id: 'flow-1',
+      name: 'Parallel test',
+      status: 'draft',
+      nodes,
+      edges,
+      createdAt: '',
+      updatedAt: '',
+    } as unknown as Flow);
+    const pNode = graph.nodes.find((n) => n.id === 'p');
+    expect(pNode?.type).toBe('parallel');
+    expect(pNode?.config.branches).toEqual([['b1'], ['b2']]);
+    expect(pNode?.config.join).toBe('any');
+    const lNode = graph.nodes.find((n) => n.id === 'l');
+    expect(lNode?.config.mode).toBe('parallel');
+    expect(lNode?.config.max_parallel_calls).toBe(2);
+
+    const round = deserializeFlow('flow-1', 'Parallel test', 'Draft', graph);
+    const branchEdges = round.edges.filter((e) => e.source === 'p' && e.data?.route === 'branch');
+    expect(branchEdges.map((e) => e.target)).toEqual(['b1', 'b2']);
   });
 });

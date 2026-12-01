@@ -799,6 +799,11 @@ class _Runner:
 				f"foreach '{node.id}' has {len(items)} items, exceeds max_iterations ({effective_cap})"
 			)
 
+		if cfg.get("mode") == "parallel":
+			from huf.ai.graph.parallel.helpers import run_procedure_foreach_parallel
+
+			return run_procedure_foreach_parallel(self, node, items, context, ProcedureLimitExceeded)
+
 		body_ids = cfg["body"]
 		collect_ref = cfg.get("collect")
 		on_item_error = cfg.get("on_item_error", "fail")
@@ -869,74 +874,14 @@ class _Runner:
 			index=index, ok=True, visits=pairs, node_outputs=node_outputs_diff, data_diff=data_diff
 		)
 
+	def _local_recorder(self):
+		return _VisitRecorder(on_visit=None)
+
 	def _handle_parallel(self, node: NodeSpec, context: GraphContext, state: ExecutionState) -> Outcome:
-		"""Bounded, deterministic concurrent fan-out over ``config.branches`` (T-30).
+		"""Bounded, deterministic concurrent fan-out over ``config.branches`` (T-30)."""
+		from huf.ai.graph.parallel.helpers import run_procedure_parallel
 
-		Branches run on real OS threads, bounded by ``config.max_parallel_calls`` (falling
-		back to ``contract.limits.max_parallel_calls``) and this run's graph-wide
-		concurrency semaphore. Results are always reassembled and merged back into
-		``context`` in ascending branch-index (declaration) order regardless of which
-		thread finished first -- see ``huf.ai.graph.scheduler`` for the full threading
-		model and determinism argument, and ``test_procedure_runtime.py`` for the
-		jittered-completion-order determinism proof.
-		"""
-		cfg = node.config
-		branches = cfg.get("branches", [])
-		if not branches:
-			return Outcome.succeeded({"branches_completed": 0, "join": cfg.get("join", "all")})
-
-		max_parallel_calls = (
-			cfg.get("max_parallel_calls") or self.limits.get("max_parallel_calls") or len(branches)
-		)
-		timeout_s = None
-		timeout_ms = cfg.get("timeout_ms") or self.limits.get("max_wall_time_ms")
-		if timeout_ms:
-			timeout_s = timeout_ms / 1000.0
-
-		branch_fns = [
-			(lambda branch_ids=branch_ids, idx=idx: self._run_branch(idx, branch_ids, context))
-			for idx, branch_ids in enumerate(branches)
-		]
-
-		try:
-			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore}
-			if timeout_s is not None:
-				kwargs["timeout_s"] = timeout_s
-			results = run_parallel_branches(branch_fns, **kwargs)
-		except ParallelLimitExceeded as exc:
-			# Fail closed (I7 / T-30 "Done when"): a deliberate breach of max_parallel_calls
-			# is rejected before any branch starts, never silently serialized or queued.
-			raise ProcedureLimitExceeded(str(exc)) from exc
-
-		# Replay every branch's locally-recorded visits, and merge its context diffs, in
-		# ascending branch-index order -- the only order this method ever produces,
-		# regardless of actual completion order (determinism).
-		failure: BranchResult | None = None
-		for result in results:
-			for visit_node, visit_outcome in result.visits:
-				self.recorder.node_end(visit_node, visit_outcome)
-			if not result.ok:
-				if failure is None:
-					failure = result
-				continue
-			for key, value in result.node_outputs.items():
-				context.node_outputs[key] = value
-			for key, value in result.data_diff.items():
-				if key in context.data and context.data[key] != value:
-					# Two branches wrote different values under the same context key.
-					# Picking either would make the run's output depend on completion
-					# order -- fail closed instead (see scheduler.py docstring).
-					raise ProcedureLimitExceeded(
-						f"parallel '{node.id}' branches wrote conflicting values for context key '{key}'"
-					)
-				context.data[key] = value
-				context.dirty = True
-
-		if failure is not None:
-			reason = "timed out" if failure.timed_out else failure.error
-			return Outcome.failed(f"parallel '{node.id}' branch {failure.index} failed: {reason}")
-
-		return Outcome.succeeded({"branches_completed": len(results), "join": cfg.get("join", "all")})
+		return run_procedure_parallel(self, node, context, ProcedureLimitExceeded)
 
 
 def execute_procedure(

@@ -37,6 +37,7 @@ import frappe
 from frappe import _
 
 from huf.ai.graph.error_copy import describe_error, describe_errors
+from huf.ai.graph.validation import parallel_checks
 from huf.ai.graph.validation.result import ValidationError
 from huf.ai.graph.validator import MODE_DRAFT, MODE_PUBLISH, validate_graph
 
@@ -138,6 +139,7 @@ def _unset_and_blank_issues(defn: dict, check_people: bool = True, flow_id: str 
 	if not any(str(n.get("type", "")).startswith("trigger.") for n in nodes):
 		issues.append(FlowIssue(None, "trigger", "NO_TRIGGER", _("Add a trigger so the flow knows when to start.")))
 	issues.extend(_loop_body_issues(nodes))
+	issues.extend(parallel_checks.flow_parallel_body_issues(nodes))
 	for n in nodes:
 		if n.get("type") == UNSET_TRIGGER_TYPE:
 			issues.append(FlowIssue(n.get("id"), "type", "UNSET_TRIGGER", _("Choose what starts this flow.")))

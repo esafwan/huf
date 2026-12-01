@@ -181,7 +181,9 @@ export function actionSubtitle(cfg: ActionConfig | undefined): string {
     case 'condition':
       return 'Go one of two ways';
     case 'foreach':
-      return 'Once for every item in a list';
+      return cfg.mode === 'parallel' ? 'Runs each item in parallel' : 'Once for every item in a list';
+    case 'parallel':
+      return 'Runs branches at the same time';
     case 'human.approval': {
       const role = typed(cfg.approver_role);
       if (cfg.approver_type === 'role' && role) return `Waits for ${role}`;

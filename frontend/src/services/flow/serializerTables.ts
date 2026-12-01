@@ -104,6 +104,7 @@ export function getDefaultLabel(backendType: string): string {
         'condition': 'Condition (IF)',
         'transform': 'Transform data',
         'foreach': 'Loop',
+        'parallel': 'Parallel',
         'validate': 'Validate',
         'state.get': 'Get state',
         'state.set': 'Set state',
@@ -146,6 +147,7 @@ export function getDefaultIcon(backendType: string): string {
         'condition': 'GitBranch',
         'transform': 'Repeat',
         'foreach': 'RotateCw',
+        'parallel': 'Columns',
         'validate': 'ShieldCheck',
         'state.get': 'Database',
         'state.set': 'Save',
@@ -162,4 +164,31 @@ export function getDefaultIcon(backendType: string): string {
         'output': 'CheckCircle2',
     };
     return icons[backendType] || 'Play';
+}
+
+export function serializeParallelConfig(
+    config: Record<string, unknown>,
+    branchEdges: Array<{ target: string }>,
+    nextOf: Map<string, string>,
+    walkChain: (start: string, nextOf: Map<string, string>, seen: Set<string>) => string[]
+): void {
+    const seen = new Set<string>();
+    const branches = branchEdges.map((e) => walkChain(e.target, nextOf, seen)).filter((b) => b.length > 0);
+    if (branches.length) config.branches = branches;
+    if (!config.join) config.join = 'all';
+}
+
+export function deserializeParallelEdges(
+    cfg: Record<string, unknown>,
+    nodeNext: string | null | undefined,
+    heads: (ids: string[]) => string[],
+    push: (target: unknown, route: 'branch' | 'next', extra?: { label?: string; index?: number }) => void
+): void {
+    const branches = (cfg.branches as string[][] | undefined) ?? [];
+    const opts = (cfg.branch_options as Array<{ label?: string }> | undefined) ?? [];
+    branches.forEach((branch, index) => {
+        const label = opts[index]?.label || `Branch ${index + 1}`;
+        heads(branch).forEach((id) => push(id, 'branch', { label, index }));
+    });
+    push(nodeNext, 'next');
 }

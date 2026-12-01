@@ -133,7 +133,8 @@ export function availableReferences(
   if (!nodeId) return list;
   const guaranteed = guaranteedPredecessors(nodeId, nodes, edges);
   const loops = enclosingLoops(nodeId, nodes, edges);
-  if (loops.length > 0) list.push(...loopEntries);
+  const inParallelBranch = edges.some((e) => e.target === nodeId && edgeRoute(e as FlowEdge) === 'branch');
+  if (loops.length > 0 && !inParallelBranch) list.push(...loopEntries);
   // Keep canvas order (top to bottom) so the list reads like the flow.
   for (const n of [...nodes].sort((a, b) => (a.position?.y ?? 0) - (b.position?.y ?? 0))) {
     if (!guaranteed.has(n.id) || loops.includes(n.id)) continue;

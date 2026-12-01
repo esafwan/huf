@@ -36,7 +36,7 @@ RATE_LIMIT = 20
 RATE_WINDOW_S = 60
 AI_TYPES = ("agent.run", "router.llm")
 #: Steps that can take long: they run in a background job that the queue stops at STEP_TIMEOUT_S.
-SLOW_TYPES = ("agent.run", "router.llm", "foreach", "tool.call")
+SLOW_TYPES = ("agent.run", "router.llm", "foreach", "parallel", "tool.call")
 RESULT_TTL_S = 300
 #: How long a request waits for the background worker to pick the job up before it says so.
 START_WAIT_S = 10

@@ -99,9 +99,9 @@ class TestNodeTypeAllowListMatchesSchemaIntent(unittest.TestCase):
 			self.assertIn(node_type, PROCEDURE_NODE_TYPES)
 			self.assertIn(node_type, FLOW_NODE_TYPES)
 
-	def test_parallel_is_procedure_only(self):
+	def test_parallel_is_flow_usable(self):
 		self.assertIn("parallel", PROCEDURE_NODE_TYPES)
-		self.assertNotIn("parallel", FLOW_NODE_TYPES)
+		self.assertIn("parallel", FLOW_NODE_TYPES)
 
 	def test_every_flow_node_type_has_an_executor(self):
 		# built-ins need an engine executor; app-registered types resolve through the registry
@@ -231,10 +231,9 @@ class TestExecForeach(unittest.TestCase):
 		self.assertIn("its limit is 2", result["error"])
 
 
-class TestParallelRemoved(unittest.TestCase):
-	def test_parallel_is_not_a_flow_executor(self):
-		self.assertNotIn("parallel", flow_engine._NODE_EXECUTORS)
-		self.assertFalse(hasattr(flow_engine, "_exec_parallel"))
+class TestParallelSupported(unittest.TestCase):
+	def test_parallel_is_a_flow_executor(self):
+		self.assertIn("parallel", flow_engine._NODE_EXECUTORS)
 
 
 if __name__ == "__main__":

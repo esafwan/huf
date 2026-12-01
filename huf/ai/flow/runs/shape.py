@@ -26,6 +26,7 @@ _STEP_TYPE_TITLES = {
 	"router.llm": "LLM Router",
 	"condition": "Condition (If/Else)",
 	"foreach": "Loop",
+	"parallel": "Parallel",
 	"human.approval": "Human in Loop",
 	"end": "End",
 	"transform": "Transform data",
@@ -77,6 +78,11 @@ def step_meta_from(defn) -> dict:
 		entry: dict = {"type": n.get("type") or ""}
 		if n.get("type") == "foreach":
 			entry["body"] = [b for b in (cfg.get("body") or []) if isinstance(b, str)]
+		if n.get("type") == "parallel":
+			entry["branches"] = [
+				[b for b in br if isinstance(b, str)] for br in (cfg.get("branches") or []) if isinstance(br, list)
+			]
+			entry["join"] = cfg.get("join") or "all"
 		if n.get("type") == "output":
 			outcome = _clean_outcome(cfg.get("outcome"))
 			if outcome:

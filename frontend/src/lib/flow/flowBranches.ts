@@ -33,6 +33,10 @@ const FOREACH: BranchHandle[] = [
   // Its own handle id: an id-less handle would be taken for the first handle ('For each item') by React Flow.
   { route: 'next', handleId: 'next', label: 'When done', optional: true },
 ];
+const PARALLEL: BranchHandle[] = [
+  { route: 'branch', handleId: 'branch', label: 'Branch' },
+  { route: 'next', handleId: 'next', label: 'When done', optional: true },
+];
 
 const WAIT_WITH_TIMEOUT: BranchHandle[] = [
   { route: 'next', handleId: 'next', label: 'Continued', optional: true },
@@ -53,6 +57,8 @@ export function branchHandlesFor(actionType: string | undefined, config?: Record
       return config && config.timeout_ms ? [...HUMAN, HUMAN_TIMEOUT] : HUMAN;
     case 'foreach':
       return FOREACH;
+    case 'parallel':
+      return PARALLEL;
     case 'wait': {
       // A Timed out path exists only while "until continued" has a time limit.
       const resume = (config?.resume ?? {}) as { timeout_ms?: unknown };
@@ -89,6 +95,7 @@ export function branchTone(route: FlowEdgeRoute): BranchTone {
     case 'fallback':
       return 'warn';
     case 'body':
+    case 'branch':
     case 'next':
       return 'loop';
     default:

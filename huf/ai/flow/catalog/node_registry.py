@@ -49,7 +49,7 @@ _TEST_MODES = ("skip", "run")
 #: Built-in types the app-scoped (embed) palette may offer (docs/flow/BUILDER_EMBED.md section 3). Generic write paths
 #: (``code.run``, ``tool.call``, ``doc.create``, ``doc.update``) stay out; a new built-in is excluded until added here.
 EMBED_BUILTIN_TYPES = (
-	"trigger.unset", "trigger.schedule", "trigger.doc-event", "trigger.app", "condition", "router.decision", "transform", "foreach",
+	"trigger.unset", "trigger.schedule", "trigger.doc-event", "trigger.app", "condition", "router.decision", "transform", "foreach", "parallel",
 	"wait", "stop", "output", "human.approval", "member.set", "send.message", "knowledge.search", "split",
 	# Member-only in an app flow: see huf/ai/flow/app_scope/targets.py.
 	"handoff",

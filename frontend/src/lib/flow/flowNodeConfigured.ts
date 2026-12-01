@@ -29,6 +29,8 @@ export function actionHasConfiguredContent(data: Pick<FlowNodeData, 'actionConfi
       return has(config.expression);
     case 'foreach':
       return has(config.items?.$from) || has(config.collect?.$from);
+    case 'parallel':
+      return true;
     case 'transform':
       return Boolean(config.op?.trim());
     case 'state-get':

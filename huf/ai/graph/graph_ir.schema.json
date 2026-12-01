@@ -588,6 +588,25 @@
                 "collect": {
                   "$ref": "#/$defs/Reference",
                   "description": "Reference (typically into a body node's output) evaluated once per item to build the foreach node's output list."
+                },
+                "mode": {
+                  "enum": [
+                    "sequential",
+                    "parallel"
+                  ],
+                  "default": "sequential",
+                  "description": "Whether iterations run sequentially or concurrently up to max_parallel_calls."
+                },
+                "max_parallel_calls": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16,
+                  "description": "Maximum concurrent iterations when mode is 'parallel'."
+                },
+                "timeout_s": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Optional per-iteration timeout in seconds when mode is 'parallel'."
                 }
               }
             }
@@ -609,8 +628,7 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "branches",
-                "join"
+                "branches"
               ],
               "properties": {
                 "branches": {
@@ -626,12 +644,49 @@
                   "description": "Each inner array is a chain of node ids, defined at top level, run in sequence within that branch. Branches run concurrently, bounded by max_parallel_calls."
                 },
                 "join": {
-                  "const": "all",
-                  "description": "The only supported join policy: the parallel node completes only once every branch has completed or failed."
+                  "enum": [
+                    "all",
+                    "any",
+                    "all_settled"
+                  ],
+                  "default": "all",
+                  "description": "Join policy: 'all' waits for every branch (fail-fast on error unless on_branch_error is 'continue'), 'any' completes on first successful branch, 'all_settled' runs all branches and collects successes and errors."
+                },
+                "on_branch_error": {
+                  "enum": [
+                    "fail",
+                    "continue"
+                  ],
+                  "default": "fail",
+                  "description": "Whether a branch error fails the parallel node ('fail') or is recorded in branch results ('continue')."
+                },
+                "branch_timeout_s": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Optional default per-branch timeout in seconds."
+                },
+                "branch_options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "timeout_s": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  },
+                  "description": "Optional per-branch metadata/timeout options indexed in parallel with branches."
                 },
                 "max_parallel_calls": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 1,
+                  "maximum": 16
                 }
               }
             }
@@ -1303,6 +1358,9 @@
         },
         {
           "$ref": "#/$defs/ForeachNode"
+        },
+        {
+          "$ref": "#/$defs/ParallelNode"
         },
         {
           "$ref": "#/$defs/ValidateNode"

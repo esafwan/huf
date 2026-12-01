@@ -412,15 +412,21 @@ class TestFlowFieldContract(unittest.TestCase):
 
 		self.assertRejected(self._mutate("slack", lambda g: cfg(g).update(recovery="retry")))
 
-	def test_parallel_node_removed(self):
+	def test_parallel_node_supported(self):
 		graph = _wrap_parallel()
-		result = _validate(graph)
-		self.assertFalse(result.ok)
-		from huf.ai.graph.error_copy import describe_errors
+		result, msg = _errs(graph)
+		self.assertTrue(result.ok, msg)
 
-		text = describe_errors(graph, result.errors)
-		self.assertIn("flows do not support", text)
-		self.assertNotIn("[", text)
+		# Negative: invalid join, on_branch_error, max_parallel_calls, branch_timeout_s
+		for bad in (
+			{"branches": [["p1"], ["p2"]], "join": "race"},
+			{"branches": [["p1"], ["p2"]], "join": "all", "on_branch_error": "ignore"},
+			{"branches": [["p1"], ["p2"]], "join": "all", "max_parallel_calls": 0},
+			{"branches": [["p1"], ["p2"]], "join": "all", "branch_timeout_s": 0},
+		):
+			g = _wrap_parallel()
+			g["nodes"][1]["config"] = bad
+			self.assertRejected(g)
 
 	def test_unreachable_node_copy(self):
 		graph = self._mutate("slack", lambda g: g["nodes"].append({"id": "orphan", "type": "output", "config": {"value": 1}}))

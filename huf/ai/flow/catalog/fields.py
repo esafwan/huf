@@ -179,6 +179,10 @@ def _targets(node: dict) -> list[str]:
 		out.append(config.get("timeout_next"))
 	elif ntype == "foreach":
 		out += list(config.get("body") or [])
+	elif ntype == "parallel":
+		for branch in config.get("branches") or []:
+			if isinstance(branch, list):
+				out += branch
 	return [t for t in out if isinstance(t, str) and t]
 
 

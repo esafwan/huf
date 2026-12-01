@@ -113,6 +113,7 @@ BOUNDS ENFORCED HERE (all fail closed -- I7)
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -159,12 +160,167 @@ def _semaphore_bound_call(sem: threading.Semaphore | None, fn: Callable[[], Any]
 		sem.release()
 
 
+@dataclass
+class BoundedTaskResult:
+	"""Outcome of one task executed by :func:`run_bounded`."""
+
+	index: int
+	ok: bool
+	value: Any = None
+	error: str | None = None
+	timed_out: bool = False
+	cancelled: bool = False
+
+
+def run_bounded(
+	tasks: list[Callable[[], Any]],
+	*,
+	max_workers: int,
+	graph_semaphore: threading.Semaphore | None = None,
+	timeout_s: float | None = None,
+	per_task_timeouts: list[float | None] | None = None,
+	cancel_event: threading.Event | None = None,
+	join: str = "all",
+	on_branch_error: str = "fail",
+	is_ok: Callable[[Any], bool] | None = None,
+) -> list[BoundedTaskResult]:
+	"""Run ``tasks`` concurrently in a bounded ``ThreadPoolExecutor``.
+
+	* Pool size is ``min(max_workers, len(tasks))`` so large fan-outs queue instead of spawning
+	  unbounded threads.
+	* Enforces per-task deadlines (measured from when the task actually starts), cooperative
+	  ``cancel_event``, and ``join`` (``"all"``, ``"any"``, ``"all_settled"``) / ``on_branch_error``
+	  (``"fail"``, ``"continue"``).
+	* Always returns results in ascending task-index order.
+	"""
+	count = len(tasks)
+	if count == 0:
+		return []
+
+	cancel = cancel_event or threading.Event()
+	started_at: dict[int, float] = {}
+	started_lock = threading.Lock()
+	results: list[BoundedTaskResult | None] = [None] * count
+	pool_size = max(1, min(max_workers, count))
+
+	def _task_timeout(idx: int) -> float | None:
+		if per_task_timeouts and idx < len(per_task_timeouts) and per_task_timeouts[idx] is not None:
+			return per_task_timeouts[idx]
+		return timeout_s
+
+	def _run_one(idx: int, fn: Callable[[], Any]) -> Any:
+		if cancel.is_set():
+			return BoundedTaskResult(index=idx, ok=False, cancelled=True, error="cancelled")
+
+		def _call() -> Any:
+			if cancel.is_set():
+				return BoundedTaskResult(index=idx, ok=False, cancelled=True, error="cancelled")
+			with started_lock:
+				started_at[idx] = time.monotonic()
+			return fn()
+
+		return _semaphore_bound_call(graph_semaphore, _call)
+
+	pool = ThreadPoolExecutor(max_workers=pool_size)
+	stop_early = False
+	try:
+		futures: dict[Future, int] = {pool.submit(_run_one, idx, fn): idx for idx, fn in enumerate(tasks)}
+		pending = set(futures)
+		while pending:
+			if cancel.is_set():
+				stop_early = True
+				for future in list(pending):
+					future.cancel()
+				pending = set()
+				break
+
+			now = time.monotonic()
+			wait_timeout: float | None = 0.05
+			with started_lock:
+				for future in pending:
+					idx = futures[future]
+					t_lim = _task_timeout(idx)
+					st = started_at.get(idx)
+					if t_lim is not None and st is not None:
+						rem = t_lim - (now - st)
+						if rem <= 0:
+							wait_timeout = 0.0
+							break
+						wait_timeout = min(wait_timeout, max(0.005, rem))
+
+			done, pending = wait(pending, timeout=wait_timeout, return_when=FIRST_COMPLETED)
+			now = time.monotonic()
+
+			for future in done:
+				idx = futures[future]
+				try:
+					val = future.result()
+					if isinstance(val, BoundedTaskResult) and val.cancelled:
+						results[idx] = val
+						continue
+					ok = bool(is_ok(val)) if is_ok is not None else True
+					results[idx] = BoundedTaskResult(index=idx, ok=ok, value=val, error=getattr(val, "error", None) if not ok else None)
+				except Exception as exc:  # noqa: BLE001
+					results[idx] = BoundedTaskResult(index=idx, ok=False, error=str(exc))
+
+				res = results[idx]
+				if res is not None:
+					if join == "any" and res.ok:
+						cancel.set()
+						stop_early = True
+					elif join == "all" and on_branch_error == "fail" and not res.ok:
+						cancel.set()
+						stop_early = True
+
+			if stop_early:
+				for future in list(pending):
+					future.cancel()
+				pending = set()
+				break
+
+			# Check per-task deadlines for started pending futures.
+			timed_out_futures: list[Future] = []
+			with started_lock:
+				for future in pending:
+					idx = futures[future]
+					t_lim = _task_timeout(idx)
+					st = started_at.get(idx)
+					if t_lim is not None and st is not None and (now - st) >= t_lim:
+						timed_out_futures.append(future)
+
+			for future in timed_out_futures:
+				idx = futures[future]
+				pending.discard(future)
+				future.cancel()
+				results[idx] = BoundedTaskResult(index=idx, ok=False, timed_out=True, error="branch timed out")
+				if join == "all" and on_branch_error == "fail":
+					cancel.set()
+					stop_early = True
+
+			if stop_early:
+				for future in list(pending):
+					future.cancel()
+				pending = set()
+				break
+	finally:
+		pool.shutdown(wait=not stop_early, cancel_futures=stop_early)
+
+	for idx in range(count):
+		if results[idx] is None:
+			results[idx] = BoundedTaskResult(index=idx, ok=False, cancelled=True, error="branch cancelled")
+	return results  # type: ignore[return-value]
+
+
 def run_parallel_branches(
 	branches: list[Callable[[], BranchResult]],
 	*,
 	max_parallel_calls: int,
 	graph_semaphore: threading.Semaphore | None = None,
 	timeout_s: float = DEFAULT_BRANCH_TIMEOUT_S,
+	per_task_timeouts: list[float | None] | None = None,
+	cancel_event: threading.Event | None = None,
+	join: str = "all",
+	on_branch_error: str = "fail",
 ) -> list[BranchResult]:
 	"""Run ``branches`` (each a zero-arg callable that returns a :class:`BranchResult`)
 	concurrently, bounded by ``max_parallel_calls`` and, if given, a shared graph-wide
@@ -182,55 +338,31 @@ def run_parallel_branches(
 			f"parallel node has {count} branches, exceeds max_parallel_calls ({max_parallel_calls})"
 		)
 
-	def _run_one(index: int, branch_fn: Callable[[], BranchResult]) -> BranchResult:
-		def _call() -> BranchResult:
-			return branch_fn()
-
-		return _semaphore_bound_call(graph_semaphore, _call)
-
-	results: list[BranchResult | None] = [None] * count
-	with ThreadPoolExecutor(max_workers=count) as pool:
-		futures: dict[Future, int] = {}
-		for index, branch_fn in enumerate(branches):
-			future = pool.submit(_run_one, index, branch_fn)
-			futures[future] = index
-
-		pending = set(futures)
-		failed = False
-		while pending:
-			done, pending = wait(pending, timeout=timeout_s, return_when=FIRST_COMPLETED)
-			if not done:
-				# Nothing finished within the timeout window: every branch still pending
-				# is timed out. Record them as such and stop waiting -- do not block
-				# indefinitely (backpressure/timeout, never unbounded waiting).
-				for future in list(pending):
-					index = futures[future]
-					future.cancel()
-					results[index] = BranchResult(index=index, ok=False, timed_out=True, error="branch timed out")
-				pending = set()
-				break
-			for future in done:
-				index = futures[future]
-				try:
-					result = future.result()
-				except Exception as exc:  # noqa: BLE001 -- a worker crash fails its branch, not the process
-					result = BranchResult(index=index, ok=False, error=str(exc))
-				results[index] = result
-				if not result.ok:
-					failed = True
-			if failed:
-				# join="all" + fail-closed: cancel every branch that has not started yet.
-				# Branches already running cannot be interrupted (see module docstring);
-				# their eventual results are simply never read below.
-				for future in list(pending):
-					future.cancel()
-				pending = set()
-
-	# Any slot still None here belongs to a future that was cancelled before it started
-	# (the fail-closed short-circuit above) -- record it as a not-run branch rather than
-	# leaving a hole.
-	for index in range(count):
-		if results[index] is None:
-			results[index] = BranchResult(index=index, ok=False, error="branch cancelled (sibling branch failed)")
-
-	return results  # type: ignore[return-value]
+	bounded = run_bounded(
+		branches,
+		max_workers=count,
+		graph_semaphore=graph_semaphore,
+		timeout_s=timeout_s,
+		per_task_timeouts=per_task_timeouts,
+		cancel_event=cancel_event,
+		join=join,
+		on_branch_error=on_branch_error,
+		is_ok=lambda r: r.ok,
+	)
+	out: list[BranchResult] = []
+	for item in bounded:
+		if isinstance(item.value, BranchResult):
+			out.append(item.value)
+		elif item.timed_out:
+			out.append(BranchResult(index=item.index, ok=False, timed_out=True, error=item.error or "branch timed out"))
+		elif item.cancelled:
+			out.append(
+				BranchResult(
+					index=item.index,
+					ok=False,
+					error="branch cancelled (sibling branch failed)" if join != "any" else "branch cancelled (sibling branch succeeded)",
+				)
+			)
+		else:
+			out.append(BranchResult(index=item.index, ok=False, error=item.error or "branch failed"))
+	return out

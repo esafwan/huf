@@ -53,6 +53,7 @@ from frappe.utils import now_datetime
 
 from huf.ai.flow import state as flow_state  # noqa: F401  tests patch engine.flow_state
 from huf.ai.flow.app_scope.access import flow_access
+from huf.ai.flow import parallel as parallel_exec
 from huf.ai.flow.catalog import node_registry
 from huf.ai.flow.engine_parts.code_run import (  # noqa: F401  moved out of this module; kept importable here
 	_exec_code_run,
@@ -1959,6 +1960,9 @@ def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			"error": f'{step_ref(node, True)} got {len(items)} items, but its limit is {effective_cap}. Raise the limit or send fewer items.',
 		}
 
+	if config.get("mode") == "parallel":
+		return parallel_exec.exec_foreach_parallel(flow_run, node, config, settings, items)
+
 	body_ids = config.get("body") or []
 	collect_ref = config.get("collect")
 	on_item_error = config.get("on_item_error", "fail")
@@ -2103,6 +2107,7 @@ _NODE_EXECUTORS = {
 	"condition": _exec_condition,
 	"transform": _exec_transform,
 	"foreach": _exec_foreach,
+	"parallel": parallel_exec.exec_parallel,
 	"validate": _exec_validate,
 	"output": _exec_output,
 	"state.get": _exec_state_get,
@@ -2183,6 +2188,8 @@ def _get_outgoing_edges(node_id: str, edges_list: list) -> list[dict]:
 
 
 def _conversation_of(flow_run, run_ctx: FlowRunContext | None):
+	if getattr(flow_run, "_is_parallel_worker", False):
+		return None
 	if run_ctx is not None:
 		return run_ctx.conversation
 	return getattr(flow_run, "conversation", None)

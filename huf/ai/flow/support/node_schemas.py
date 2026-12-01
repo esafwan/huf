@@ -32,6 +32,7 @@ _NODE_DISPLAY = {
 	"split": ("Split / holdout", "Split", "control"),
 	"condition": ("Condition (IF)", "GitFork", "control"),
 	"foreach": ("Loop", "RotateCw", "control"),
+	"parallel": ("Parallel", "Columns", "control"),
 	"validate": ("Validate", "ShieldCheck", "control"),
 	"output": ("End", "CheckCircle2", "control"),
 	"transform": ("Transform Data", "Repeat", "transform"),

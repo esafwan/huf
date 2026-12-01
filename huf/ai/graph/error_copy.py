@@ -233,6 +233,10 @@ def describe_error(graph: dict | None, err) -> str:
 		return f"{who} has an expression that cannot be read. Check the value you typed."
 	if code == "TRIGGER_ON_ERROR":
 		return f"{who} cannot have an error step. Remove the error connection from this trigger."
+	if code == "PARALLEL_ANY_BRANCH_REFERENCE":
+		return f"{who} uses a value from a parallel branch, which may not finish when join is 'any'. Use the Parallel step output instead."
+	if code in {"PARALLEL_BRANCH_REUSE", "PARALLEL_BRANCH_MAIN_REACHABLE"}:
+		return f"{who} is used in more than one branch or main path. Each branch step must belong to only one branch."
 	if code == "NOT_AN_OBJECT":
 		return "The flow definition is not valid. Reload the page and try again."
 	return f"{who} has a setting that is not valid. Open the step and check its fields."

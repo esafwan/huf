@@ -8,6 +8,7 @@ import { SwitchForm } from './forms/steps/SwitchForm';
 import { SplitForm } from './forms/steps/SplitForm';
 import { ConditionForm } from './forms/ConditionForm';
 import { LoopForm } from './forms/LoopForm';
+import { ParallelForm } from './forms/steps/ParallelForm';
 import { ApprovalForm } from './forms/approval/ApprovalForm';
 import { WaitForm } from './forms/steps/WaitForm';
 import { StopForm } from './forms/steps/StopForm';
@@ -56,6 +57,8 @@ export function ActionConfigForm({ nodeId }: { nodeId: string }) {
       return <ConditionForm {...common} />;
     case 'foreach':
       return <LoopForm {...common} />;
+    case 'parallel':
+      return <ParallelForm {...common} />;
     case 'human.approval':
       return <ApprovalForm {...common} />;
     case 'wait':

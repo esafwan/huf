@@ -39,6 +39,51 @@ export function LoopForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps)
       />
       <MoreOptions defaultOpen={typeof cfg.max_iterations !== 'number' || !str(cfg.on_item_error)} testId="flow-more-options-loop">
         <div>
+          <Label htmlFor="loop-mode" size="sm">How items run</Label>
+          <Select value={str(cfg.mode) || 'sequential'} onValueChange={(v) => patch({ mode: v })}>
+            <SelectTrigger id="loop-mode" data-testid={f('mode')}>
+              <SelectValue placeholder="Sequential" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="sequential" description="Run one item at a time in order." data-testid="flow-option-loop-mode-sequential">One at a time (sequential)</SelectItem>
+              <SelectItem value="parallel" description="Run multiple items at the same time up to the concurrency limit." data-testid="flow-option-loop-mode-parallel">At the same time (parallel)</SelectItem>
+            </SelectContent>
+          </Select>
+          <Err field="mode" />
+        </div>
+        {str(cfg.mode) === 'parallel' && (
+          <>
+            <div>
+              <Label htmlFor="loop-max-parallel" size="sm">Max concurrent items</Label>
+              <Input
+                id="loop-max-parallel"
+                data-testid={f('max_parallel_calls')}
+                type="number"
+                min={1}
+                max={16}
+                value={typeof cfg.max_parallel_calls === 'number' ? cfg.max_parallel_calls : ''}
+                placeholder="4"
+                onChange={(e) => patch({ max_parallel_calls: e.target.value === '' ? undefined : parseInt(e.target.value, 10) })}
+              />
+              <Err field="max_parallel_calls" />
+            </div>
+            <div>
+              <Label htmlFor="loop-timeout" size="sm">Item timeout (seconds)</Label>
+              <Input
+                id="loop-timeout"
+                data-testid={f('timeout_s')}
+                type="number"
+                min={1}
+                step="any"
+                value={typeof cfg.timeout_s === 'number' ? cfg.timeout_s : ''}
+                placeholder="No limit"
+                onChange={(e) => patch({ timeout_s: e.target.value === '' ? undefined : parseFloat(e.target.value) })}
+              />
+              <Err field="timeout_s" />
+            </div>
+          </>
+        )}
+        <div>
           <Label htmlFor="loop-max" size="sm">Most items to go through</Label>
           <Input
             id="loop-max"
