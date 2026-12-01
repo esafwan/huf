@@ -71,6 +71,11 @@ def _resolve_target_schema(config: dict[str, Any]) -> tuple[dict[str, Any] | Non
 	schema = config["schema"]
 	if not isinstance(schema, dict) or not schema:
 		return None, "The extraction JSON schema must be a non-empty object."
+	try:
+		validator_cls = jsonschema.validators.validator_for(schema)
+		validator_cls.check_schema(schema)
+	except jsonschema.SchemaError as exc:
+		return None, f"Invalid extraction JSON schema: {exc.message}"
 	return schema, None
 
 

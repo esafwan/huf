@@ -195,6 +195,35 @@ class TestLlmExtractExecutor(unittest.TestCase):
 		self.assertEqual(res2["status"], "failed")
 		self.assertEqual(res2["reason_code"], "extract_validation_error")
 
+	def test_invalid_raw_schema_fails_before_llm_and_non_dict_json_fails_parse(self):
+		with patch.object(extract_node, "complete_structured_json") as mock_complete:
+			bad_schema_res = flow_engine._exec_llm_extract(
+				_FakeRun(),
+				{"id": "ex1"},
+				{"text": "hi", "schema": {"type": "not_a_json_schema_type"}},
+				{},
+			)
+		self.assertEqual(bad_schema_res["status"], "failed")
+		self.assertEqual(bad_schema_res["reason_code"], "invalid_config")
+		mock_complete.assert_not_called()
+
+		with (
+			patch.object(flow_engine, "resolve_router_model", return_value=("OpenAI", "gpt-4o-mini")),
+			patch.object(
+				extract_node,
+				"complete_structured_json",
+				return_value={"ok": True, "response": "[1, 2, 3]", "input_tokens": 1, "output_tokens": 1, "cost": 0.0},
+			),
+		):
+			arr_res = flow_engine._exec_llm_extract(
+				_FakeRun(),
+				{"id": "ex1"},
+				{"text": "hi", "fields": [{"name": "a", "type": "string"}]},
+				{},
+			)
+		self.assertEqual(arr_res["status"], "failed")
+		self.assertEqual(arr_res["reason_code"], "extract_parse_error")
+
 
 if __name__ == "__main__":
 	unittest.main()

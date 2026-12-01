@@ -131,6 +131,53 @@ class TestStructuredOutput(unittest.TestCase):
 		self.assertTrue(res["ok"])
 		self.assertTrue(res["response"])
 
+	def test_updates_run_budget_spend_on_success(self):
+		budget = SimpleNamespace(spend_so_far_usd=0.25, spend_cap_usd=10.0)
+		run_ctx = SimpleNamespace(budget=budget, agent=None)
+		with (
+			patch.object(structured_output, "_router_llm_ai_block", return_value=None),
+			patch.object(structured_output.frappe, "get_doc", return_value=_fake_provider_doc()),
+			patch.object(structured_output, "_resolve_api_key", return_value="sk-test"),
+			patch.object(structured_output, "_normalize_model_name", return_value="openai/gpt-4o-mini"),
+			patch.object(structured_output, "_resolve_api_base", return_value=None),
+			patch.object(structured_output, "_setup_api_key", return_value=None),
+			patch.object(structured_output, "calculate_cost", return_value=(0.005, "litellm")),
+			patch.object(structured_output.litellm, "completion", return_value=_fake_response()),
+		):
+			res = structured_output.complete_structured_json(
+				model="gpt-4o-mini",
+				provider="OpenAI",
+				messages=[{"role": "user", "content": "hi"}],
+				run_ctx=run_ctx,
+			)
+		self.assertTrue(res["ok"])
+		self.assertAlmostEqual(budget.spend_so_far_usd, 0.255, places=6)
+
+	def test_cleans_up_env_when_completion_raises(self):
+		os.environ.pop("OPENAI_API_KEY", None)
+
+		def _setup(provider_name, api_key, completion_kwargs):
+			os.environ["OPENAI_API_KEY"] = "sk-leak"
+			return "OPENAI_API_KEY"
+
+		with (
+			patch.object(structured_output, "_router_llm_ai_block", return_value=None),
+			patch.object(structured_output.frappe, "get_doc", return_value=_fake_provider_doc()),
+			patch.object(structured_output, "_resolve_api_key", return_value="sk-test"),
+			patch.object(structured_output, "_normalize_model_name", return_value="openai/gpt-4o-mini"),
+			patch.object(structured_output, "_resolve_api_base", return_value=None),
+			patch.object(structured_output, "_setup_api_key", side_effect=_setup),
+			patch.object(structured_output.litellm, "completion", side_effect=RuntimeError("boom")),
+		):
+			res = structured_output.complete_structured_json(
+				model="gpt-4o-mini",
+				provider="OpenAI",
+				messages=[{"role": "user", "content": "hi"}],
+			)
+		self.assertFalse(res["ok"])
+		self.assertEqual(res["reason_code"], "llm_error")
+		self.assertNotIn("OPENAI_API_KEY", os.environ)
+
 
 if __name__ == "__main__":
 	unittest.main()

@@ -466,6 +466,18 @@ class TestAggregationOps(unittest.TestCase):
 		self.assertFalse(bad.ok)
 		self.assertEqual(bad.error.code, T.ERR_BAD_INPUT)
 
+		bad_map = run("branch_map", {"mappings": ["not-a-dict"]})
+		self.assertFalse(bad_map.ok)
+		self.assertEqual(bad_map.error.code, T.ERR_BAD_INPUT)
+
+		over_rows = run("branch_map", {"mappings": {"a": [1, 2, 3]}}, T.Limits(max_rows=2))
+		self.assertFalse(over_rows.ok)
+		self.assertEqual(over_rows.error.code, T.ERR_ROWS_LIMIT_EXCEEDED)
+
+		over_bytes = run("merge_object", {"objects": [{"a": "x" * 100}]}, T.Limits(max_output_bytes=20))
+		self.assertFalse(over_bytes.ok)
+		self.assertEqual(over_bytes.error.code, T.ERR_OUTPUT_LIMIT_EXCEEDED)
+
 
 if __name__ == "__main__":
 	unittest.main()
