@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DialogScrollBody, DialogScrollContent, DialogScrollFooter, DialogScrollHeader } from '@/components/ui/dialog-scroll';
 import { Button } from '@/components/ui/button';
 import { CopyField } from '@/components/ui/copy-field';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { connectPath, integrationForTool, toolLabel, useIntegrationStatus } from '@/lib/flow/flowIntegrations';
 import { startSummary } from '@/lib/flow-list/flowPublishSummary';
 import type { TriggerConfig } from '@/types/flow.types';
@@ -25,7 +28,7 @@ interface PublishFlowDialogProps {
   /** Steps that are not finished or have a problem. */
   problems: PublishProblem[];
   publishing: boolean;
-  onConfirm: () => void;
+  onConfirm: (releaseNote?: string) => void;
 }
 
 /**
@@ -35,6 +38,10 @@ interface PublishFlowDialogProps {
 export function PublishFlowDialog({
   open, onOpenChange, flowId, flowName, trigger, steps, problems, publishing, onConfirm,
 }: PublishFlowDialogProps) {
+  const [releaseNote, setReleaseNote] = useState('');
+  useEffect(() => {
+    if (!open) setReleaseNote('');
+  }, [open]);
   const status = useIntegrationStatus();
   const start = startSummary(trigger, flowId, window.location.origin);
 
@@ -103,12 +110,26 @@ export function PublishFlowDialog({
               </ul>
             </div>
           )}
+          <div className="grid gap-1.5">
+            <Label htmlFor="flow-publish-release-note">
+              Release note <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Textarea
+              id="flow-publish-release-note"
+              data-testid="flow-publish-release-note"
+              rows={2}
+              value={releaseNote}
+              onChange={(e) => setReleaseNote(e.target.value)}
+              disabled={publishing}
+              placeholder="What changed in this version?"
+            />
+          </div>
         </DialogScrollBody>
         <DialogScrollFooter className="justify-end">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={publishing} data-testid="flow-publish-cancel">
             Cancel
           </Button>
-          <Button size="sm" className="gap-2" onClick={onConfirm} disabled={publishing} data-testid="flow-publish-confirm">
+          <Button size="sm" className="gap-2" onClick={() => onConfirm(releaseNote.trim() || undefined)} disabled={publishing} data-testid="flow-publish-confirm">
             {publishing && <Loader2 className="h-4 w-4 animate-spin" />}
             {hasWarnings ? 'Publish anyway' : 'Publish'}
           </Button>

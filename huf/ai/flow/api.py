@@ -303,7 +303,7 @@ def get_trigger_doctype_info(doctype: str) -> dict:
 	return {"doctype": doctype, "is_submittable": bool(frappe.get_meta(doctype).is_submittable)}
 
 
-def _set_flow_status(flow_id: str, status: str) -> dict:
+def _set_flow_status(flow_id: str, status: str, release_note: str | None = None) -> dict:
 	"""Switch a Flow Definition between Draft and Active; the write permission is checked on the document."""
 	if not frappe.db.exists("Flow Definition", flow_id):
 		frappe.throw(_("Flow {0} was not found").format(flow_id), frappe.DoesNotExistError)
@@ -312,6 +312,9 @@ def _set_flow_status(flow_id: str, status: str) -> dict:
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	if doc.status != status:
 		doc.status = status
+		if release_note is not None:
+			doc.flags.release_note = release_note
+		doc.flags.published_by = frappe.session.user
 		doc.save()
 	# Publishing / unpublishing changes which flows document events may start; do not wait for the cache to expire.
 	from huf.ai.flow.triggers import clear_trigger_cache
@@ -321,11 +324,11 @@ def _set_flow_status(flow_id: str, status: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def publish_flow(flow_id: str) -> dict:
+def publish_flow(flow_id: str, release_note: str | None = None) -> dict:
 	"""Publish a flow (status Active): its triggers start firing. Refused with a readable message if the flow is not runnable."""
 	from huf.ai.flow.app_scope.api_guards import guard_huf_flow
 	guard_huf_flow(flow_id)
-	return _set_flow_status(flow_id, "Active")
+	return _set_flow_status(flow_id, "Active", release_note=release_note)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1315,3 +1318,6 @@ def get_approver_roles() -> list[dict]:
 		{"name": row.name, "group": "Other"} for row in rows if row.name not in huf and row.name not in hidden
 	)
 	return result
+
+
+from huf.ai.flow.versions.api import compare_flow_versions, get_flow_version, list_flow_versions, restore_flow_version  # noqa: E402, F401

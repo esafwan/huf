@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Play, History, Upload, Loader2, Save, CheckCircle2, Circle, Settings, CircleOff, Users } from 'lucide-react';
+import { Play, History, GitBranch, Upload, Loader2, Save, CheckCircle2, Circle, Settings, CircleOff, Users } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from './ui/button';
 import { useFlowContext } from '../contexts/FlowContext';
@@ -15,6 +15,7 @@ import { useFrozenWhilePressed } from '@/hooks/flow/useFrozenWhilePressed';
 import { RunFlowDialog } from './flow/RunFlowDialog';
 import { PublishFlowDialog } from './flow/publish/PublishFlowDialog';
 import { UnpublishFlowDialog } from './flow/publish/UnpublishFlowDialog';
+import { FlowVersionHistoryDrawer } from './flow/versions/FlowVersionHistoryDrawer';
 import { FlowHelpPopover } from './flow/FlowHelpPopover';
 import { DisabledReason } from './flow/DisabledReason';
 import { HeaderOverflowMenu } from './flow/header/HeaderOverflowMenu';
@@ -59,6 +60,7 @@ export function FlowsHeaderActions() {
     publishBlockedReason(activeFlow?.nodes ?? [], canPublishSensitive) ??
     codePublishBlockedReason(activeFlow?.nodes ?? [], codeStatus);
   const [showHistory, setShowHistory] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [showConvert, setShowConvert] = useState(false);
@@ -180,6 +182,10 @@ export function FlowsHeaderActions() {
             <History className="w-4 h-4" />
             <span className="hidden min-[1440px]:inline">Runs</span>
           </Button>
+          <Button variant="outline" size="sm" className={hit} data-testid="flow-versions" aria-label="Versions" title="Versions: view published snapshots, compare changes, or restore" onClick={() => setShowVersions(true)} disabled={!activeFlow}>
+            <GitBranch className="w-4 h-4" />
+            <span className="hidden min-[1440px]:inline">Versions</span>
+          </Button>
           <Button variant="outline" size="sm" className={hit} data-testid="flow-members-open" aria-label="People" title="People: who has gone through this flow" onClick={() => setShowMembers(true)} disabled={!activeFlow}>
             <Users className="w-4 h-4" />
             <span className="hidden min-[1440px]:inline">People</span>
@@ -249,6 +255,7 @@ export function FlowsHeaderActions() {
           hasSteps={(activeFlow?.nodes.length ?? 0) > 1}
           convertedProcedure={convertedProcedure}
           onOpenRuns={() => setShowHistory(true)}
+          onOpenVersions={() => setShowVersions(true)}
           onOpenMembers={() => setShowMembers(true)}
           onOpenSettings={() => setShowSettings(true)}
           onTidy={tidyLayout}
@@ -269,7 +276,7 @@ export function FlowsHeaderActions() {
           steps={activeFlow.nodes}
           problems={issues.map((i) => ({ title: i.nodeLabel, message: i.message }))}
           publishing={header.isPublishing}
-          onConfirm={() => void header.confirmPublish()}
+          onConfirm={(releaseNote) => void header.confirmPublish(releaseNote)}
         />
       )}
       <UnpublishFlowDialog
@@ -283,6 +290,9 @@ export function FlowsHeaderActions() {
 
       {activeFlow && (
         <FlowMembersPanel flowId={activeFlow.id} open={showMembers} onOpenChange={setShowMembers} stepName={(id) => activeFlow.nodes.find((n) => n.id === id)?.data.label} />
+      )}
+      {activeFlow && (
+        <FlowVersionHistoryDrawer flowId={activeFlow.id} open={showVersions} onOpenChange={setShowVersions} />
       )}
       {activeFlow && (
         <FlowRunHistory flowId={activeFlow.id} open={showHistory} onOpenChange={setShowHistory} onSelectRun={setSelectedRunId} onRunTest={() => { setShowHistory(false); void header.handleRun(); }} />

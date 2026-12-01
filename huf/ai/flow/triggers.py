@@ -47,6 +47,7 @@ RECURSION_SKIP_DOCTYPES = frozenset(
 	{
 		"Agent Flow Run",
 		"Flow Definition",
+		"Flow Version",
 		"Agent Run",
 		"Agent Run Event",
 		"Agent Conversation",

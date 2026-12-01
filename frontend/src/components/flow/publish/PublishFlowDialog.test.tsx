@@ -40,6 +40,14 @@ describe('PublishFlowDialog', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('passes an optional release note to onConfirm', async () => {
+    const onConfirm = vi.fn();
+    wrap(<PublishFlowDialog {...base} onConfirm={onConfirm} trigger={{ type: 'webhook' }} />);
+    await userEvent.type(screen.getByTestId('flow-publish-release-note'), 'Added retry branch');
+    await userEvent.click(screen.getByTestId('flow-publish-confirm'));
+    expect(onConfirm).toHaveBeenCalledWith('Added retry branch');
+  });
+
   it('says when a schedule or a record change starts the flow', () => {
     const { unmount } = wrap(<PublishFlowDialog {...base} trigger={{ type: 'schedule', cron: '0 9 * * *' }} />);
     expect(screen.getByTestId('flow-publish-summary')).toHaveTextContent('This flow will start every day at 09:00');

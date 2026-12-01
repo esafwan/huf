@@ -28,6 +28,7 @@ import {
   publishFlow as apiPublishFlow,
   unpublishFlow as apiUnpublishFlow,
 } from './flowApi';
+import { restoreFlowVersion as apiRestoreFlowVersion } from './flowVersionApi';
 import type { FlowRunSummary, FlowRunDetail, FlowDefinitionDoc } from './flowApi';
 import { serializeFlow, deserializeFlow, mapBackendStatusToFrontend, defaultContract } from './flowSerializer';
 import type { BackendFlowGraph } from './flowApi';
@@ -227,10 +228,10 @@ class FlowService {
   }
 
   /** Publish (status Active) or unpublish (back to Draft) a flow, then mirror the status in the cache. */
-  async setPublished(id: string, published: boolean): Promise<Flow | null> {
+  async setPublished(id: string, published: boolean, releaseNote?: string): Promise<Flow | null> {
     if (published) {
       try {
-        await apiPublishFlow(id);
+        await apiPublishFlow(id, releaseNote);
       } catch (error) {
         reportToHost('guest.error', { code: 'publish_refused', flow_id: id });
         throw error;
@@ -238,6 +239,15 @@ class FlowService {
     } else await apiUnpublishFlow(id);
     reportToHost('guest.publish_state', { flow_id: id, status: published ? 'Active' : 'Draft' });
     return this.updateFlowLocal(id, { status: published ? 'active' : 'draft' });
+  }
+
+  /** Restore an older published version into Draft and refresh the cached flow. */
+  async restoreFlowVersion(id: string, version: number): Promise<Flow | null> {
+    await apiRestoreFlowVersion(id, version);
+    this.flowCache.delete(id);
+    const reloaded = await this.getFlow(id);
+    this.notifyListeners();
+    return reloaded;
   }
 
   /** Run a flow via the backend */
