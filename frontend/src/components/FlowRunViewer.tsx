@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Bug, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { FLOW_RUN_SHEET_ATTR } from './flow/canvas/canvasView';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from './ui/sheet';
@@ -29,7 +29,9 @@ import { RunDetailsFold } from './flow/run/RunDetailsFold';
 import { RunInputBlocks } from './flow/run/RunInputBlocks';
 import { RunError } from './flow/run/RunError';
 import { plainRunError } from '@/lib/flow-run/story/runErrors';
-import { isResumeWait, stoppedByPerson } from '@/lib/flow-run/story/runStatus';
+import { isBreakpointWait, isResumeWait, stoppedByPerson } from '@/lib/flow-run/story/runStatus';
+import { isEmbedPath } from '@/embed/bridge';
+import { VariableInspectorDrawer } from './flow/debug/VariableInspectorDrawer';
 
 interface FlowRunViewerProps {
     runId: string | null;
@@ -45,6 +47,7 @@ export function FlowRunViewer({ runId, onClose, onBack }: FlowRunViewerProps) {
     const { canManage } = useFlowPermissions();
     const { run, loading, setLoading, refreshRun } = useFlowRunDetail(runId);
     const [resumePayload, setResumePayload] = useState<string>('');
+    const [inspectorOpen, setInspectorOpen] = useState(false);
     const flowContext = useOptionalFlowContext();
     const activeFlow = flowContext?.activeFlow;
     const { user } = useUser();
@@ -215,9 +218,21 @@ export function FlowRunViewer({ runId, onClose, onBack }: FlowRunViewerProps) {
                     <div className="space-y-5 pb-6">
                         <div data-testid="flow-run-headline">
                             <div className="flex flex-wrap items-center gap-2">
-                                <RunStatusPill status={run.status} stale={run.stale} lapsed={run.approval_lapsed} resumeWait={isResumeWait(run)} />
+                                <RunStatusPill status={run.status} stale={run.stale} lapsed={run.approval_lapsed} resumeWait={isResumeWait(run)} breakpointWait={isBreakpointWait(run)} />
                                 {run.outcome && <OutcomeChip outcome={run.outcome} />}
                                 {run.run_mode === 'Test' && <TestRunChip label="Test run" testId="flow-run-test-pill" />}
+                                {run.run_mode === 'Test' && !isEmbedPath() && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="ml-auto gap-1.5 text-xs"
+                                        onClick={() => setInspectorOpen(true)}
+                                        data-testid="flow-run-open-var-inspector"
+                                    >
+                                        <Bug className="h-3.5 w-3.5" aria-hidden /> Inspect Variables
+                                    </Button>
+                                )}
                             </div>
                             <h2 className="mt-2 text-lg font-semibold leading-snug text-ink" data-testid="flow-run-headline-text">{headline.headline}</h2>
                             {headline.sub && <p className="mt-0.5 text-sm text-steel" data-testid="flow-run-headline-sub">{headline.sub}</p>}
@@ -266,6 +281,30 @@ export function FlowRunViewer({ runId, onClose, onBack }: FlowRunViewerProps) {
                     <RunDecisionBar sticky canDecide={run.can_decide !== false} reason={run.cannot_decide_reason} busy={loading} onDecide={handleApproval} />
                 )}
             </SheetContent>
+            {run?.run_mode === 'Test' && !isEmbedPath() && (
+                <VariableInspectorDrawer
+                    open={inspectorOpen}
+                    runId={runId}
+                    runMode={run.run_mode}
+                    onOpenChange={setInspectorOpen}
+                    onResumed={(res) => {
+                        if (res.forked_from) {
+                            navigate(`/flows/${encodeURIComponent(run.flow_id)}?run=${encodeURIComponent(res.flow_run_id)}`);
+                            onClose();
+                        } else {
+                            void refreshRun();
+                        }
+                    }}
+                    onPinStepOutput={
+                        flowContext && activeFlow?.id === run.flow_id
+                            ? (nodeId, output) => {
+                                  flowContext.updateNodeData(nodeId, (d) => ({ ...d, sample: output, sampleAt: new Date().toISOString() }));
+                                  toast.success('Pinned step output as mock sample. Save the flow to keep it.');
+                              }
+                            : undefined
+                    }
+                />
+            )}
         </Sheet>
     );
 }

@@ -132,6 +132,8 @@ interface NodeCardProps {
   deleteId?: string;
   /** Let the title use two lines (only the empty trigger card does). */
   titleWraps?: boolean;
+  /** Test-mode debugger breakpoint active on this node. */
+  hasBreakpoint?: boolean;
 }
 
 /** Sizes that depend on the zoom (card content grows as the canvas shrinks): the one place geometry is set inline. */
@@ -154,7 +156,7 @@ function HoverNote({ id, zoom, title, summary }: { id: string; zoom: number; tit
   );
 }
 
-export function NodeCard({ id, icon: Icon, iconClass, title, subtitle, frameClass, footer, status, runSummary, onDelete, deleteLabel, deleteId, titleWraps }: NodeCardProps) {
+export function NodeCard({ id, icon: Icon, iconClass, title, subtitle, frameClass, footer, status, runSummary, onDelete, deleteLabel, deleteId, titleWraps, hasBreakpoint }: NodeCardProps) {
   const key = useStore((s) => zoomKey(s.transform[2]));
   const lod = lodForKey(key);
   const zoom = zoomOfKey(key);
@@ -226,6 +228,13 @@ export function NodeCard({ id, icon: Icon, iconClass, title, subtitle, frameClas
 
   return (
     <Card className={cn(NODE_CARD_BASE, 'flow-card group/card', frameClass)} data-lod="full">
+      {hasBreakpoint && (
+        <span
+          className="absolute -left-1.5 -top-1.5 z-10 h-3 w-3 rounded-full border border-background bg-destructive"
+          title="Breakpoint active"
+          data-testid={`flow-node-breakpoint-${id}`}
+        />
+      )}
       {deleteButton}
       <div className="flex min-w-0 items-start gap-2.5">
         <div className={cn(NODE_ICON_WELL, 'shrink-0 text-ink', iconClass)}>

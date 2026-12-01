@@ -119,4 +119,15 @@ describe('RunFlowDialog', () => {
     fireEvent.click(screen.getByTestId('flow-json-run-payload-toggle'));
     expect(await screen.findByLabelText('Name')).toHaveValue('Grace');
   });
+
+  it('allows selecting breakpoints in test mode and passes them to onRun', async () => {
+    getFlowDefinition.mockResolvedValue(
+      definition([webhook, { id: 'step_1', type: 'code.run', data: { label: 'Check Order' } }]),
+    );
+    const onRun = open();
+    fireEvent.click(await screen.findByTestId('flow-run-breakpoints-toggle'));
+    fireEvent.click(screen.getByTestId('flow-run-bp-step_1'));
+    fireEvent.click(screen.getByTestId('flow-run-start'));
+    await waitFor(() => expect(onRun).toHaveBeenCalledWith(SAMPLE, 'test', { breakpoints: ['step_1'] }));
+  });
 });

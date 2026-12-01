@@ -349,6 +349,9 @@ def run_flow(
 	flow_id: str,
 	payload: str | dict | None = None,
 	mode: str = "real",
+	breakpoints: str | list | None = None,
+	start_node_id: str | None = None,
+	initial_context: str | dict | None = None,
 ) -> dict:
 	"""
 	Start a new flow run.
@@ -383,6 +386,9 @@ def run_flow(
 	except ValueError as exc:
 		frappe.throw(_(str(exc)))
 
+	from huf.ai.flow.debug.breakpoints import prepare_debug_run_args
+	payload, debug_options = prepare_debug_run_args(flow_id, mode, payload, breakpoints, start_node_id, initial_context)
+
 	from huf.ai.flow.engine import create_flow_run
 	from huf.ai.flow.engine import run_flow as engine_run_flow
 
@@ -392,6 +398,7 @@ def run_flow(
 		trigger_type="Manual",
 		mode=mode,
 		ignore_permissions=app_test,
+		debug_options=debug_options,
 	)
 
 	# Run synchronously for now; can be enqueued for background execution later
@@ -1315,3 +1322,6 @@ def get_approver_roles() -> list[dict]:
 		{"name": row.name, "group": "Other"} for row in rows if row.name not in huf and row.name not in hidden
 	)
 	return result
+
+
+from huf.ai.flow.debug.api import get_test_run_variables, resume_test_run_with_variables  # noqa: E402, F401

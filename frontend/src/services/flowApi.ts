@@ -330,12 +330,26 @@ export async function unpublishFlow(flowId: string): Promise<{ flow_id: string; 
 }
 
 /** Run a flow (start new execution) */
-export async function runFlow(flowId: string, payload?: Record<string, unknown>, mode: 'test' | 'real' = 'real'): Promise<{ flow_run_id: string; status: string; current_node_id: string }> {
+export interface RunFlowDebugOptions {
+    breakpoints?: string[];
+    start_node_id?: string;
+    initial_context?: Record<string, unknown>;
+}
+
+export async function runFlow(
+    flowId: string,
+    payload?: Record<string, unknown>,
+    mode: 'test' | 'real' = 'real',
+    debugOptions?: RunFlowDebugOptions,
+): Promise<{ flow_run_id: string; status: string; current_node_id: string }> {
     try {
         const result = await call.post('huf.ai.flow.api.run_flow', {
             flow_id: flowId,
             payload: payload ? JSON.stringify(payload) : undefined,
             mode,
+            breakpoints: debugOptions?.breakpoints?.length ? JSON.stringify(debugOptions.breakpoints) : undefined,
+            start_node_id: debugOptions?.start_node_id || undefined,
+            initial_context: debugOptions?.initial_context ? JSON.stringify(debugOptions.initial_context) : undefined,
         });
         return result.message as { flow_run_id: string; status: string; current_node_id: string };
     } catch (error) {

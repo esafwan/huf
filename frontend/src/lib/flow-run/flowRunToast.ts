@@ -39,7 +39,11 @@ function showFlowRunToast(status: string, mode: 'test' | 'real', detail: string,
   } else if (status === 'Cancelled') {
     toast.info('Run cancelled.', { description: detail });
   } else if (status === 'Waiting Timer') {
-    toast.info('The flow is waiting.', { description: parkedToastText(detail, resumeAt) });
+    if (mode === 'test' && !resumeAt) {
+      toast.info('Paused at breakpoint', { description: `${detail}. Open Runs to inspect variables and resume.` });
+    } else {
+      toast.info('The flow is waiting.', { description: parkedToastText(detail, resumeAt) });
+    }
   } else if (status.startsWith('Waiting')) {
     toast.info('The flow is waiting for approval', { description: `${detail}. It continues once someone responds.` });
   } else if (status === 'Completed' || status === 'Success') {

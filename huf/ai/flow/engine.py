@@ -587,6 +587,7 @@ def create_flow_run(
 	member_key: str | None = None,
 	gateway_event: str | None = None,
 	entry_marker: str | None = None,
+	debug_options: dict | None = None,
 ) -> "frappe.Document":
 	"""
 	Create a new FlowRun document from a FlowDefinition. This is the public
@@ -638,6 +639,9 @@ def create_flow_run(
 		entry_node = select_entry_node(defn, trigger_type, payload)
 	except ValueError as exc:
 		frappe.throw(_("This flow cannot be started. {0}").format(plain_error(str(exc))))
+	if debug_options:
+		from huf.ai.flow.debug.breakpoints import apply_debug_options
+		payload, entry_node = apply_debug_options(payload, entry_node, defn, mode, debug_options)
 
 	from huf.ai.flow import code_node
 	from huf.ai.flow.gateways.dispatch import require_live_for_gateway
@@ -1244,6 +1248,10 @@ def _make_node_handler(flow_run, settings):
 			flow_run.status = "Cancelled"
 			return Outcome.paused(PauseRequest(kind="user", status_label="Cancelled"))
 		raw = _with_step_key(flow_run, node.raw, settings)
+		from huf.ai.flow.debug.breakpoints import maybe_park_breakpoint
+		bp_outcome = maybe_park_breakpoint(flow_run, raw, settings)
+		if bp_outcome is not None:
+			return bp_outcome
 		if node.type == "send.message":
 			decided = _decided_send(flow_run, raw, settings)
 			if decided is not None:

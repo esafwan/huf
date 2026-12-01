@@ -8,9 +8,11 @@ import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
 import { Switch } from '../ui/switch';
+import { Checkbox } from '../ui/checkbox';
 import { JsonArea } from '../common/JsonArea';
 import { cn } from '@/lib/utils';
 import { withShortcut } from './shortcuts/shortcutHints';
+import type { RunFlowDebugOptions } from '@/services/flowApi';
 import { getFlowDefinition } from '@/services/flowApi';
 import { getLastWebhookRequest } from '@/services/flow/triggerApi';
 import { describeJsonProblem } from '@/lib/flow-run/jsonErrors';
@@ -24,18 +26,24 @@ interface RunFlowDialogProps {
   flowName?: string;
   onOpenChange: (open: boolean) => void;
   /** Starts the run with the parsed payload and the chosen mode. Resolve when the run has been reported. */
-  onRun: (payload: Record<string, unknown>, mode: RunMode) => Promise<void>;
+  onRun: (payload: Record<string, unknown>, mode: RunMode, debugOptions?: RunFlowDebugOptions) => Promise<void>;
   /** Embed only: a test run is the only choice (no "Run for real"). */
   testOnly?: boolean;
+}
+
+interface FlowStepOption {
+  id: string;
+  label: string;
 }
 
 interface FlowInputs {
   fields: RunField[];
   sample: Record<string, unknown> | null;
   isWebhook: boolean;
+  steps: FlowStepOption[];
 }
 
-const NO_INPUTS: FlowInputs = { fields: [], sample: null, isWebhook: false };
+const NO_INPUTS: FlowInputs = { fields: [], sample: null, isWebhook: false, steps: [] };
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 const MODES: Array<{ value: RunMode; title: string; text: string }> = [
@@ -58,10 +66,17 @@ async function loadInputs(flowId: string): Promise<FlowInputs> {
   const triggers = (graph.nodes ?? []).filter((n) => typeof n.type === 'string' && (n.type as string).startsWith('trigger.'));
   const withSample = triggers.find((n) => n._sample && typeof n._sample === 'object');
   const sample = (withSample?._sample as Record<string, unknown> | undefined) ?? null;
+  const steps = (graph.nodes ?? [])
+    .filter((n) => typeof n.id === 'string' && typeof n.type === 'string' && !(n.type as string).startsWith('trigger.'))
+    .map((n) => ({
+      id: n.id as string,
+      label: ((n.data as { label?: string } | undefined)?.label || (n._label as string | undefined) || (n.id as string)),
+    }));
   return {
     fields: runFormFields(graph.contract?.input_schema, sample),
     sample,
     isWebhook: triggers.some((n) => n.type === 'trigger.webhook'),
+    steps,
   };
 }
 
@@ -76,12 +91,16 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
   const [note, setNote] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [breakpoints, setBreakpoints] = useState<string[]>([]);
+  const [breakpointsOpen, setBreakpointsOpen] = useState(false);
 
   useEffect(() => {
     if (!open || !flowId) return;
     let cancelled = false;
     setMode('test');
     setAdvancedOpen(false);
+    setBreakpoints([]);
+    setBreakpointsOpen(false);
     setNote(null);
     setLoading(true);
     const remembered = parsePayload(readLastPayload(flowId)).value;
@@ -152,7 +171,11 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
     setRunning(true);
     try {
       rememberPayload(flowId, text);
-      await onRun(parsed.value, mode);
+      if (mode === 'test' && breakpoints.length > 0) {
+        await onRun(parsed.value, mode, { breakpoints });
+      } else {
+        await onRun(parsed.value, mode);
+      }
       onOpenChange(false);
     } finally {
       setRunning(false);
@@ -301,6 +324,43 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
               </p>
             )}
           </div>
+          {mode === 'test' && !onlyTest && !isEmbedPath() && inputs.steps.length > 0 && (
+            <div className="grid gap-2 border-t border-line pt-3" data-testid="flow-run-breakpoints">
+              <button
+                type="button"
+                className="w-fit text-left text-xs font-medium text-primary underline"
+                onClick={() => setBreakpointsOpen((v) => !v)}
+                data-testid="flow-run-breakpoints-toggle"
+              >
+                {breakpointsOpen ? 'Hide breakpoints' : `Breakpoints (${breakpoints.length} selected)`}
+              </button>
+              {breakpointsOpen && (
+                <div className="grid max-h-36 gap-1.5 overflow-y-auto rounded-md border border-line p-2.5">
+                  {inputs.steps.map((step) => {
+                    const checked = breakpoints.includes(step.id);
+                    const bpId = `flow-run-bp-${step.id}`;
+                    return (
+                      <div key={step.id} className="flex items-center gap-2">
+                        <Checkbox
+                          id={bpId}
+                          checked={checked}
+                          onCheckedChange={(on) =>
+                            setBreakpoints((prev) =>
+                              on === true ? [...prev, step.id] : prev.filter((id) => id !== step.id),
+                            )
+                          }
+                          data-testid={bpId}
+                        />
+                        <Label htmlFor={bpId} className="cursor-pointer truncate text-xs font-normal">
+                          {step.label}
+                        </Label>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </DialogScrollBody>
         <DialogScrollFooter>
           <Button variant="outline" size="sm" data-testid="flow-run-cancel" onClick={() => onOpenChange(false)} disabled={running}>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useFlowContext } from '@/contexts/FlowContext';
-import { runFlow } from '@/services/flowApi';
+import { runFlow, type RunFlowDebugOptions } from '@/services/flowApi';
 import { publishedToast, startSummary } from '@/lib/flow-list/flowPublishSummary';
 import { toast } from '@/lib/toast';
 import { humanizeFlowError, validateFlow } from '@/lib/flow-graph/flowValidation';
@@ -51,10 +51,10 @@ export function useFlowHeaderActions() {
     setShowRunDialog(true);
   };
 
-  const startRun = async (payload: Record<string, unknown>, mode: RunMode) => {
+  const startRun = async (payload: Record<string, unknown>, mode: RunMode, debugOptions?: RunFlowDebugOptions) => {
     if (!activeFlow) return;
     try {
-      await reportFlowRun(await runFlow(activeFlow.id, payload, mode), mode, activeFlow.name);
+      await reportFlowRun(await runFlow(activeFlow.id, payload, mode, debugOptions), mode, activeFlow.name);
     } catch (err) {
       toast.error('Could not run the flow', { description: humanizeFlowError(err) });
     }
