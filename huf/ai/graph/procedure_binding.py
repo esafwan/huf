@@ -124,6 +124,8 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 	resolved: list[BoundProcedure] = []
 
 	for binding in bindings:
+		if binding.get("target_type") == "Flow":
+			continue
 		if len(resolved) >= cap:
 			frappe.logger("huf").warning(
 				f"Agent Procedure Binding cap ({cap}) reached for agent {agent_name}; "
@@ -246,21 +248,26 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 
 
 def build_procedure_binding_tools(agent, **kwargs) -> list:
-	"""Build one ``FunctionTool`` per enabled, capped, read-only-verified binding.
+	"""Build one ``FunctionTool`` per enabled, capped, verified Procedure or Flow binding.
 
-	Returned tools' ``params_json_schema`` is exactly the pinned procedure version's
+	Returned tools' ``params_json_schema`` is exactly the pinned version's
 	``input_schema`` (falling back to an empty object schema) -- nothing richer, so the
 	binding never re-introduces the context bloat lazy discovery (GT-07) already removed
 	for the eager Agent Tool Function path.
 	"""
+	from huf.ai.flow.tool_exposure.flow_binding import get_bound_flows_for_agent, make_flow_binding_tool
+
 	agent_name = getattr(agent, "name", None)
+	agent_run_id = (kwargs or {}).get("agent_run_id")
 	bound_procedures = get_bound_procedures_for_agent(agent_name)
-	if not bound_procedures:
-		return []
+	remaining_cap = max(0, get_binding_cap() - len(bound_procedures))
+	bound_flows = get_bound_flows_for_agent(agent_name, max_items=remaining_cap)
 
 	tools = []
 	for bound in bound_procedures:
-		tools.append(_make_binding_tool(bound, agent_run_id=(kwargs or {}).get("agent_run_id")))
+		tools.append(_make_binding_tool(bound, agent_run_id=agent_run_id))
+	for bound_flow in bound_flows:
+		tools.append(make_flow_binding_tool(bound_flow, agent_run_id=agent_run_id))
 	return tools
 
 

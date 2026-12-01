@@ -7,10 +7,14 @@
  "field_order": [
   "general_tab",
   "agent",
+  "target_type",
   "procedure",
+  "flow_definition",
   "column_break_gen1",
   "procedure_id",
   "version",
+  "pinned_fingerprint",
+  "execution_contract",
   "activation_tab",
   "enabled",
   "priority",
@@ -35,19 +39,41 @@
    "reqd": 1
   },
   {
+   "default": "Procedure",
+   "description": "Whether this binding exposes a compiled Agent Procedure or an eligible Flow Definition.",
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Target Type",
+   "options": "Procedure\nFlow"
+  },
+  {
+   "depends_on": "eval:doc.target_type!='Flow'",
    "description": "The exact Agent Procedure VERSION row this binding pins (docname procedure_id-vN). Promotion/rollback is changing this link on the binding -- an atomic binding move (I6) -- never editing the Procedure row it points at.",
    "fieldname": "procedure",
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Procedure (pinned version)",
-   "options": "Agent Procedure",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.target_type!='Flow'",
+   "options": "Agent Procedure"
+  },
+  {
+   "depends_on": "eval:doc.target_type=='Flow'",
+   "description": "The Flow Definition exposed as a tool for this Agent.",
+   "fieldname": "flow_definition",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Flow Definition",
+   "mandatory_depends_on": "eval:doc.target_type=='Flow'",
+   "options": "Flow Definition"
   },
   {
    "fieldname": "column_break_gen1",
    "fieldtype": "Column Break"
   },
   {
+   "depends_on": "eval:doc.target_type!='Flow'",
    "description": "Denormalized from procedure.procedure_id at validate time. Read-only.",
    "fieldname": "procedure_id",
    "fieldtype": "Data",
@@ -57,12 +83,30 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:doc.target_type!='Flow'",
    "description": "Denormalized from procedure.version at validate time. Read-only.",
    "fieldname": "version",
    "fieldtype": "Int",
    "in_list_view": 1,
    "label": "Version",
    "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.target_type=='Flow'",
+   "description": "SHA-256 fingerprint of the Flow Definition graph pinned at bind time. Invoke fails closed if the flow changes.",
+   "fieldname": "pinned_fingerprint",
+   "fieldtype": "Data",
+   "label": "Pinned Fingerprint",
+   "read_only": 1
+  },
+  {
+   "default": "sync",
+   "depends_on": "eval:doc.target_type=='Flow'",
+   "description": "Execution contract for a bound Flow: sync waits for output; async_handle enqueues and returns a run handle.",
+   "fieldname": "execution_contract",
+   "fieldtype": "Select",
+   "label": "Execution Contract",
+   "options": "sync\nasync_handle"
   },
   {
    "fieldname": "activation_tab",

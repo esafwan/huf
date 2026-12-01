@@ -52,6 +52,8 @@ class FlowDefinition(Document):
 		self._validate_code_edit(defn)
 		self._validate_sensitive_publish(defn)
 		self._validate_gateway_authority(defn)
+		from huf.ai.flow.tool_exposure.eligibility import validate_flow_tool_exposure
+		validate_flow_tool_exposure(self, defn)
 		self.updated_by = frappe.session.user
 		self.updated_at = now_datetime()
 		system_records.guard_flag_tamper(self)

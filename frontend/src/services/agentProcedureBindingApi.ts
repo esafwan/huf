@@ -4,13 +4,19 @@ import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 
 export type AgentProcedureBindingHealth = 'Unknown' | 'Healthy' | 'Degraded' | 'Unhealthy';
+export type AgentBindingTargetType = 'Procedure' | 'Flow';
+export type FlowExecutionContract = 'sync' | 'async_handle';
 
 export interface AgentProcedureBindingDoc {
   name: string;
   agent: string;
-  procedure: string;
+  target_type?: AgentBindingTargetType;
+  procedure?: string;
   procedure_id?: string;
   version?: number;
+  flow_definition?: string;
+  pinned_fingerprint?: string;
+  execution_contract?: FlowExecutionContract;
   enabled?: 0 | 1;
   priority?: number;
   fallback_enabled?: 0 | 1;
@@ -22,9 +28,13 @@ export interface AgentProcedureBindingDoc {
 const LIST_FIELDS = [
   'name',
   'agent',
+  'target_type',
   'procedure',
   'procedure_id',
   'version',
+  'flow_definition',
+  'pinned_fingerprint',
+  'execution_contract',
   'enabled',
   'priority',
   'fallback_enabled',
@@ -50,7 +60,10 @@ export async function getAgentProcedureBindings(agent: string): Promise<AgentPro
 
 export interface CreateAgentProcedureBindingInput {
   agent: string;
-  procedure: string;
+  target_type?: AgentBindingTargetType;
+  procedure?: string;
+  flow_definition?: string;
+  execution_contract?: FlowExecutionContract;
   enabled?: boolean;
   priority?: number;
   fallback_enabled?: boolean;
@@ -60,14 +73,22 @@ export async function createAgentProcedureBinding(
   input: CreateAgentProcedureBindingInput
 ): Promise<AgentProcedureBindingDoc | undefined> {
   try {
-    const doc = await db.createDoc(doctype['Agent Procedure Binding'], {
+    const targetType: AgentBindingTargetType = input.target_type ?? 'Procedure';
+    const payload: Record<string, unknown> = {
       agent: input.agent,
-      procedure: input.procedure,
+      target_type: targetType,
       enabled: input.enabled === false ? 0 : 1,
       priority: input.priority ?? 0,
       fallback_enabled: input.fallback_enabled ? 1 : 0,
-    });
-    return doc as AgentProcedureBindingDoc;
+    };
+    if (targetType === 'Flow') {
+      payload.flow_definition = input.flow_definition;
+      payload.execution_contract = input.execution_contract ?? 'sync';
+    } else {
+      payload.procedure = input.procedure;
+    }
+    const doc = await db.createDoc(doctype['Agent Procedure Binding'], payload);
+    return doc as unknown as AgentProcedureBindingDoc;
   } catch (error) {
     handleFrappeError(error, 'Error creating procedure binding');
     throw error;

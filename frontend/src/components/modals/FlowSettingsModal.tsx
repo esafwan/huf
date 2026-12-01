@@ -21,6 +21,7 @@ import { toast } from '@/lib/toast';
 import { useNavigate } from 'react-router-dom';
 import { useFlowPermissions } from '@/hooks/flow/useFlowPermissions';
 import { FlowSettingsReadOnly } from './FlowSettingsReadOnly';
+import { FlowToolExposureSection } from './FlowToolExposureSection';
 import { getFlowConversionStatus, updateFlowAutoConvert } from '../../services/flowApi';
 import { listFlowCategories } from '../../services/flow/flowCardsApi';
 import { DELETE_FLOW_BUTTON, DELETE_FLOW_TITLE, deleteFlowMessage } from '../flow/list/DeleteFlowDialog';
@@ -306,6 +307,7 @@ export function FlowSettingsModal({ open, onClose }: FlowSettingsModalProps) {
                     </Select>
                     <p className="text-sm text-muted-foreground">Runs once when a step fails and has no failure path of its own. The run still ends as failed.</p>
                   </div>
+                  {activeFlow && <FlowToolExposureSection flowId={activeFlow.id} isLive={isLive} />}
                 </CollapsibleContent>
               </Collapsible>
 

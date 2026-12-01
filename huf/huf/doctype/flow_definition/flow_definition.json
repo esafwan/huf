@@ -29,7 +29,15 @@
   "auto_convert_to_procedure",
   "column_break_proc1",
   "converted_procedure",
-  "conversion_note"
+  "conversion_note",
+  "tool_exposure_section",
+  "expose_as_tool",
+  "tool_name",
+  "tool_description",
+  "tool_execution_mode",
+  "column_break_tool1",
+  "tool_input_schema",
+  "tool_output_schema"
  ],
  "fields": [
   {
@@ -183,6 +191,59 @@
    "no_copy": 1,
    "permlevel": 1,
    "description": "The app that created this flow through its server. Set once by the server; empty for Huf flows."
+  },
+  {
+   "fieldname": "tool_exposure_section",
+   "fieldtype": "Section Break",
+   "label": "Agent Tool Exposure"
+  },
+  {
+   "default": "0",
+   "description": "Expose this Active Manual flow so it can be bound as a typed tool on an Agent.",
+   "fieldname": "expose_as_tool",
+   "fieldtype": "Check",
+   "label": "Expose as Tool"
+  },
+  {
+   "depends_on": "eval:doc.expose_as_tool",
+   "description": "Optional tool slug (defaults to Flow ID). Exposed to agents as flow__<tool_name>.",
+   "fieldname": "tool_name",
+   "fieldtype": "Data",
+   "label": "Tool Name"
+  },
+  {
+   "depends_on": "eval:doc.expose_as_tool",
+   "description": "Description shown to the Agent when this flow is bound as a tool.",
+   "fieldname": "tool_description",
+   "fieldtype": "Small Text",
+   "label": "Tool Description"
+  },
+  {
+   "default": "sync",
+   "depends_on": "eval:doc.expose_as_tool",
+   "description": "sync waits for completion and returns output; async_handle enqueues the run and returns a handle.",
+   "fieldname": "tool_execution_mode",
+   "fieldtype": "Select",
+   "label": "Tool Execution Mode",
+   "options": "sync\nasync_handle"
+  },
+  {
+   "fieldname": "column_break_tool1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.expose_as_tool",
+   "description": "JSON Schema (type: object) describing the input payload accepted by this flow tool.",
+   "fieldname": "tool_input_schema",
+   "fieldtype": "JSON",
+   "label": "Tool Input Schema"
+  },
+  {
+   "depends_on": "eval:doc.expose_as_tool",
+   "description": "Optional JSON Schema (type: object) documenting the output returned by this flow tool.",
+   "fieldname": "tool_output_schema",
+   "fieldtype": "JSON",
+   "label": "Tool Output Schema"
   }
  ],
  "index_web_pages_for_search": 1,
