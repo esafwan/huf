@@ -40,7 +40,7 @@ _READS = (
 	"list_table_rows list_provider_options list_agents find_existing_agents discover_site_capabilities "
 	"get_agent list_apps get_app list_document_artifacts list_app_components render_app_component "
 	"list_flows get_flow list_flow_node_types describe_flow_node_type list_flow_step_tools "
-	"describe_doctype_for_flow get_flow_data_catalog validate_flow_draft "
+	"describe_doctype_for_flow get_flow_data_catalog validate_flow_draft generate_flow_test_payload "
 	"render_mermaid render_chart show_artifact list_tool_groups search_tools describe_tool_group load_tools "
 	"ask_user "
 	# Frappe Cloud lookups
@@ -74,7 +74,7 @@ _CHANGES = (
 	"export_artifact export_document redline_artifact desktop_write_file desktop_edit_file "
 	"desktop_make_directory desktop_move_path desktop_delete_path desktop_run_command desktop_skill_run "
 	"desktop_process_start desktop_process_stop desktop_local_mcp desktop_mcp_call desktop_browser "
-	"run_flow resume_flow_run approve_flow_run gateway_handoff "
+	"run_flow dry_run_flow create_flow_draft update_flow_draft fork_flow_to_draft resume_flow_run approve_flow_run gateway_handoff "
 	# runs another agent, whose own tools may change or send anything and which a test run could not hold back
 	"delegate_to_agent"
 ).split()
