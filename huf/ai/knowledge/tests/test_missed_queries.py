@@ -49,7 +49,9 @@ def test_playground_per_source_carries_contract_fields():
 	]}
 	with patch.object(playground.frappe, "has_permission", return_value=True), patch.object(
 		playground, "run_search", return_value={"results": [], "excluded": [], "stats": stats}
-	), patch.object(playground, "get_search_diagnostics", return_value=[]):
+	), patch.object(playground, "get_search_diagnostics", return_value=[]), patch.object(
+		playground, "_log_outcome", create=True  # L16 logs playground searches; this fixture has no latency_ms
+	):
 		out = playground.playground_search("F", "q")
 	by = {i["source"]: i for i in out["stats"]["per_source"]}
 	assert by["F"]["score_kind"] == "distance_inverse" and by["F"]["suggested_min_score"] == 0.55  # noqa: S101
