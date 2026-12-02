@@ -48,6 +48,85 @@ Each import creates a **Knowledge Ingestion** batch. It first shows **Scanning**
 
 Use the ask field at the top of the source ("Ask a question or search these documents") to run a test search. Results show the matching chunks with match labels, highlighted snippets and the document they came from. For PDFs the citation includes the page number. Use this to confirm a source is retrievable before connecting it to an agent.
 
+## How Knowledge works
+
+![Knowledge sections](../screenshots/knowledge/01-library.png)
+
+Knowledge has three sections, shown as tabs at the top of the Knowledge page:
+
+| Section | Address | What it is for |
+|---|---|---|
+| **Overview** | `/knowledge/overview` | Health of your sources, the ingestion queue, retrieval quality, usage and cost by agent, citation hit-rate and top missed queries. |
+| **Sources** | `/knowledge` | The library: one card per source, with a status sentence. Filter by health and sort (for example "Needs attention first"). |
+| **Needs attention** | `/knowledge/needs-attention` | The Problems page. Documents that failed or stalled, and sources that are misconfigured, grouped by cause with one fix action each (for example Retry). The count on the tab matches the badge in the sidebar. |
+
+### Create a source
+
+Create a source from the library. The dialog has five steps: **Name**, **Search**, **Content**, **Test** and **Attach**.
+
+- **Search** asks "How should we search?" with three choices:
+  - **Keyword**: matches the words people type. Works instantly with no setup (SQLite full-text search).
+  - **Smart** (recommended): understands questions and meaning. You pick an AI provider and an embedding model. Only providers that are set up (an API key, or a base URL for a local model) are offered. See [Knowledge administration](knowledge-admin.md#embedding-models).
+  - **External database**: keeps the index in a vector database you already run (Chroma server, pgvector, Redis, Weaviate, Pinecone). A **Test connection** button checks the connection before anything is saved.
+- **Attach** is optional. Pick an agent and how it uses the source:
+  - **Search on demand** (recommended; stored as mode Optional): the agent decides when to look things up and cites its sources. Best for large or mixed content.
+  - **Always include** (stored as mode Mandatory): the top passages are added to every message. Best for short, always-relevant policies. If the source cannot be searched for a run, it is skipped and the run still goes ahead; the run records that it was skipped.
+- Finishing without an agent just keeps the source.
+
+### Preview chunks before indexing
+
+In **Add content**, uploaded files and pasted text have a **Preview chunks** button. It shows how the text will be split (chunk size and overlap can be changed, and the choice is applied when you index) with an estimated token count. Details:
+
+- Chunk size is limited to 100 to 4096 and at most 40 chunks are shown per file; the dialog says when the list is truncated.
+- Zip archives cannot be previewed; add them directly.
+- A file that produced no text, or a damaged PDF, is named as such. One bad file does not block the preview of the others.
+
+### Playground
+
+Open a source and choose its test page (`/knowledge/<source>/test`) to tune search before you connect it to an agent. It runs the same search code an agent uses.
+
+- Controls: **Query**, **Sources** (one or several), **Document filter** (document name contains), **Mode** (keyword, vector or hybrid; a mode the source cannot run is disabled with a tooltip), **Top K** (1 to 20) and **Min score**.
+- Results from several sources are de-duplicated, with a deterministic tie-break. Scores are shown on each source's own scale (see [score meanings](knowledge-admin.md#score-meanings-and-suggested-minimums)).
+- A **Suggested minimum** is shown when we have one for the source's backend. It is a suggestion, applied only when you click it.
+- **Token preview** shows which passages would fit in the agent's token budget (4 characters are counted as one token).
+- **Compare variant B** runs a second set of settings side by side (A vs B).
+- **Apply to agent** saves the tuned min score and mode on an agent's knowledge row.
+- If a source fails to search, the playground lists it as failed instead of showing "no results".
+- Playground searches are logged with channel `playground`, so they stay out of the Overview numbers unless you ask for them.
+
+### Overview
+
+The Overview panels are: **Knowledge health**, **Ingestion queue**, **Retrieval quality**, **Usage and cost by agent**, **Citation hit-rate** (including "Retrieved, never cited") and **Top missed queries**. A panel that cannot be computed says why instead of showing zeros. Retrieval numbers count agent searches only by default. A search counts as a miss when it returns nothing or its top score is under the backend's floor (see the score table); for keyword (BM25) and hybrid sources only empty results count as misses, because their scores have no absolute meaning. Missed queries are grouped by normalised query (case, punctuation and spacing are ignored) across sources.
+
+### Citations and the Sources drawer
+
+When an agent answers from knowledge, passages are labelled `[1]`, `[2]`, and so on, and the model is told to cite with exactly those numbers and not to write its own Sources list. After the answer is produced, Huf checks it against the passages actually retrieved:
+
+- Renumbered markers are repaired where it is safe, and a trailing "Sources:" list written by the model is dropped from the displayed text (the stored raw answer is unchanged).
+- A passage can count as cited by file name when the answer names the document without a marker; it is shown as "Cited by file name".
+- If nothing relevant is found, the agent is told "The documents do not cover this" and must not state a policy it did not find.
+
+Open the Sources drawer from a citation pill or the sources footer. **Cited passages come first**; the rest are under **Also retrieved (N)**. The run's Knowledge card lists every retrieved passage with its score and a **cited** or **Not cited** pill, and shows any source that was **Skipped** with the reason (for example no read permission, or the search failed).
+
+### Always include vs Search when relevant
+
+| Mode | Stored as | When it searches | Typical use |
+|---|---|---|---|
+| Always include | Mandatory | Before every reply: the top passages (up to the row's max chunks) are added to the prompt, within the knowledge token budget. | Short, always-relevant policies. |
+| Search when relevant ("Search on demand" in the create dialog) | Optional | The agent calls the `knowledge_search` tool when it decides it needs it. | Large or mixed content. |
+
+Each row on the agent can also be switched off (`enabled`) and can carry its own **min score** and **search mode**, which the playground's **Apply to agent** fills in. Both modes honour the permissions of the person running the agent: a source they cannot read is skipped, not read on the agent owner's behalf.
+
+### Limit a question to a source with `#`
+
+Write `#[Source name]` in a message to limit that question to the named source(s), for example `What is the refund window? #[Returns policy]`. Always-include sources that are not named are not injected for that question, and the search tool is told not to answer from anything else. Up to 10 mentions are read per message, and a name can be at most 140 characters.
+
+### Embedding usage
+
+Each source page shows how many tokens were sent to the embedding model while indexing it and an estimated cost in USD. The cost is estimated from the model's list price when it is known; otherwise it is 0.
+
+For embedding model rules, delete behaviour, security, external backends, the retrieval log and score meanings, see [Knowledge administration](knowledge-admin.md). For QA click paths see [the Knowledge QA checklist](../testing/knowledge-qa-checklist.md).
+
 ## Configuration
 
 Set these in `site_config.json` (all optional):
