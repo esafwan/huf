@@ -37,7 +37,8 @@ const SKIP_REASON_TEXT: Record<string, string> = {
 export const MODEL_NOT_FOUND_REASON = 'That embedding model was not found for this provider.';
 const MODEL_NOT_FOUND =
   /notfounderror|model_not_found|no such model|models?\/[\w.:-]+ (is )?not found|model [^.]{0,80}(not found|does not exist|not available)|not found for api version/;
-const SIZE_MISMATCH = /gives (\d+) values but the source expects (\d+)/;
+// Older stored messages: "embedding size (N) does not match this source (M)".
+const SIZE_MISMATCH = /gives (\d+) values but the source expects (\d+)|embedding size \((\d+)\) does not match this source \((\d+)\)/;
 
 const ERROR_REASONS: Array<[RegExp, string]> = [
   [/401|unauthori[sz]ed|invalid api key|api key not valid|api_key_invalid|authentication/, 'The API key was rejected. Check it in the AI provider settings.'],
@@ -54,7 +55,7 @@ export function errorReason(message?: string | null): string {
   const raw = (message || '').toLowerCase();
   const sizes = SIZE_MISMATCH.exec(raw);
   if (sizes) {
-    return `The embedding model does not match this source: it gives ${sizes[1]} values but the source expects ${sizes[2]}. Switch back to the original model, or rebuild the source in Settings.`;
+    return `The embedding model does not match this source: it gives ${sizes[1] ?? sizes[3]} values but the source expects ${sizes[2] ?? sizes[4]}. Switch back to the original model, or rebuild the source in Settings.`;
   }
   if (MODEL_NOT_FOUND.test(raw)) return MODEL_NOT_FOUND_REASON;
   if (raw.includes('worker died') || raw.includes('timed out') || raw.includes('timeout')) {

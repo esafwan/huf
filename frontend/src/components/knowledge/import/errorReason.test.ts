@@ -21,6 +21,12 @@ describe('errorReason', () => {
     expect(errorReason('RESOURCE_EXHAUSTED')).toContain('limiting requests');
     expect(errorReason('Request timed out')).toContain('interrupted');
   });
+  it('keeps the sizes from the older stored wording', () => {
+    const old = 'The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild.';
+    expect(errorReason(old)).toBe(
+      'The embedding model does not match this source: it gives 3072 values but the source expects 1536. Switch back to the original model, or rebuild the source in Settings.',
+    );
+  });
   it('never echoes raw text', () => {
     expect(errorReason('litellm.APIConnectionError: boom')).toBe('We could not read this file.');
   });

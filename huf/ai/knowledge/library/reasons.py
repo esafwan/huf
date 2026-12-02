@@ -6,7 +6,8 @@ import re
 MODEL_NOT_FOUND = "That embedding model was not found for this provider."
 DIMENSION_MISMATCH = "The embedding model does not match this source. Switch back to the original model, or rebuild the source in Settings."
 # Our own check states both sizes; keep them in the sentence.
-_SIZES = re.compile(r"gives (\d+) values but the source expects (\d+)")
+# Older stored messages used "embedding size (N) does not match this source (M)"; keep reading them.
+_SIZES = re.compile(r"gives (\d+) values but the source expects (\d+)|embedding size \((\d+)\) does not match this source \((\d+)\)")
 
 _PATTERNS: list[tuple[str, str]] = [
 	# Before the generic "not supported"/404 rules: providers word a missing model many ways.
@@ -42,8 +43,9 @@ def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	text = (raw or "").lower()
 	sizes = _SIZES.search(text)
 	if sizes:
+		actual, expected = (sizes.group(1), sizes.group(2)) if sizes.group(1) else (sizes.group(3), sizes.group(4))
 		return (
-			f"The embedding model does not match this source: it gives {sizes.group(1)} values but the source expects {sizes.group(2)}. "
+			f"The embedding model does not match this source: it gives {actual} values but the source expects {expected}. "
 			"Switch back to the original model, or rebuild the source in Settings."
 		)
 	for pattern, reason in _PATTERNS:

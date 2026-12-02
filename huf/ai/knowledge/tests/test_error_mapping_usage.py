@@ -25,6 +25,10 @@ class TestReasons(unittest.TestCase):
 	def test_sized_message_roundtrips(self):
 		self.assertEqual(friendly_reason(SIZE), SIZE)
 
+	def test_legacy_sized_message_keeps_numbers(self):
+		old = "The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild."
+		self.assertEqual(friendly_reason(old), SIZE)
+
 	def test_bare_assertion_is_dimension_not_unreadable(self):
 		self.assertIn("embedding model", friendly_reason("AssertionError"))
 
