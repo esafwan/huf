@@ -53,11 +53,20 @@ export const ACTION_TO_BACKEND_TYPE: Record<ActionType, BackendNodeType> = {
     'member-set': 'member.set',
     'send-message': 'send.message',
     'split': 'split',
+    'parallel': 'parallel',
 };
+
+const PARALLEL_BACKEND_TYPE: BackendNodeType = 'parallel';
 
 const BACKEND_TO_ACTION_TYPE: Record<string, ActionType> = Object.fromEntries(
     Object.entries(ACTION_TO_BACKEND_TYPE).map(([a, b]) => [b, a as ActionType])
 );
+
+/** Branch number of a body edge, read from its deterministic id (`source:body#<n>->target`). */
+function bodyIndex(edge: FlowEdge): number {
+    const match = /#(\d+)->/.exec(edge.id);
+    return match ? Number(match[1]) : 0;
+}
 
 /** Config keys that are routing pointers: derived from edges, never held in canvas config. */
 const ROUTING_KEYS: Partial<Record<BackendNodeType, string[]>> = {
@@ -67,6 +76,8 @@ const ROUTING_KEYS: Partial<Record<BackendNodeType, string[]>> = {
     'human.approval': ['approve_next', 'reject_next', 'timeout_next'],
     'foreach': ['body'],
     'split': ['options'],
+    // Branches are the step's body edges: recomputed from edges on every save.
+    [PARALLEL_BACKEND_TYPE]: ['branches'],
     // Hand to a person: its "When time runs out" step is the Timed out connection on the canvas.
     ['handoff' as BackendNodeType]: ['timeout_next'],
 };
@@ -251,6 +262,13 @@ function serializeNode(node: FlowNode, outgoing: FlowEdge[], nextOf: Map<string,
             const seen = new Set<string>();
             const body = byRoute('body').flatMap((e) => walkChain(e.target, nextOf, seen));
             if (body.length) config.body = body;
+            break;
+        }
+        case PARALLEL_BACKEND_TYPE: {
+            // One branch per body edge, in branch order; each branch is the chain that starts at its edge's target.
+            const seen = new Set<string>();
+            const heads = [...byRoute('body')].sort((a, b) => bodyIndex(a) - bodyIndex(b));
+            config.branches = heads.map((e) => walkChain(e.target, nextOf, seen));
             break;
         }
         case 'output':
@@ -480,6 +498,12 @@ function deserializeEdgesForNode(node: BackendNode, byId: Map<string, BackendNod
             break;
         case 'foreach':
             heads((cfg.body as string[] | undefined) ?? []).forEach((id, index) => push(id, 'body', { index }));
+            push(node.next, 'next');
+            break;
+        case PARALLEL_BACKEND_TYPE:
+            ((cfg.branches as string[][] | undefined) ?? []).forEach((chain, index) => {
+                if (Array.isArray(chain)) push(chain[0], 'body', { index });
+            });
             push(node.next, 'next');
             break;
         default:
