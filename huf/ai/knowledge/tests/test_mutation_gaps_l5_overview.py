@@ -63,6 +63,7 @@ class TestPlaygroundScaleMap(unittest.TestCase):
 				playground, "run_search", return_value={"results": [], "excluded": [], "stats": stats}
 			),
 			patch.object(playground, "get_search_diagnostics", return_value=[]),
+			patch.object(playground, "_log_outcome", create=True),  # present once L16 lands
 		):
 			out = playground.playground_search("F", "q")
 		self.assertEqual(out["score_scales"]["F"]["kind"], "distance_inverse")
