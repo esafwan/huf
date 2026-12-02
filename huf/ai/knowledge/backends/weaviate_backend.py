@@ -20,6 +20,9 @@ from frappe import _
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
+# 0.5 scored 12/24 paraphrase top-1 on the L3b eval; 0.7 to 0.9 scored 21-22/24 (vector-only 22/24).
+DEFAULT_HYBRID_ALPHA = 0.75
+
 try:
 	import weaviate
 	from llama_index.vector_stores.weaviate import WeaviateVectorStore
@@ -124,10 +127,10 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 				"key": "weaviate_hybrid_alpha",
 				"label": "Hybrid Alpha",
 				"type": "number",
-				"default": 0.5,
+				"default": DEFAULT_HYBRID_ALPHA,
 				"min": 0,
 				"max": 1,
-				"help_text": "Balance between vector search (1.0) and keyword search (0.0) in hybrid mode.",
+				"help_text": "1.0 = meaning only; lower values let exact words override meaning. Measured: 0.5 lost half of the everyday-language questions, 0.75 or higher kept them.",
 				"visible_when": {"hybrid_search": True},
 			},
 		]
@@ -369,9 +372,9 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		return results
 
 	def _hybrid_alpha(self) -> float:
-		"""Alpha 0 (keyword only) is valid: only a missing/blank value falls back to 0.5."""
+		"""Alpha 0 (keyword only) is valid: only a missing/blank value falls back to the default."""
 		raw = self.config.get("weaviate_hybrid_alpha")
-		return 0.5 if raw is None or (isinstance(raw, str) and not raw.strip()) else float(raw)
+		return DEFAULT_HYBRID_ALPHA if raw is None or (isinstance(raw, str) and not raw.strip()) else float(raw)
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:
