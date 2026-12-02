@@ -5,6 +5,7 @@ lane tests left unpinned: the picker must offer the same LiteLLM id that indexin
 """
 
 import unittest
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 from huf.ai.knowledge.embedding import resolve_embedding_config
@@ -54,11 +55,11 @@ class TestResolveFallsBackToSourceProvider(unittest.TestCase):
 
 
 class TestEmbeddingOptionsModelId(unittest.TestCase):
-	PROVIDERS = [
+	PROVIDERS: ClassVar[list[dict]] = [
 		{"name": "G", "provider_name": "Google", "provider_brand": "google", "is_local_llm": 0},
 		{"name": "A", "provider_name": "Anthropic", "provider_brand": "anthropic", "is_local_llm": 0},
 	]
-	MODELS = [
+	MODELS: ClassVar[list[dict]] = [
 		{"model_name": "claude-x", "provider": "A"},
 		{"model_name": "gemini-embedding-001", "provider": "G"},
 	]
