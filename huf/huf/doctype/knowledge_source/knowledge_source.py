@@ -70,6 +70,9 @@ class KnowledgeSource(Document):
 			frappe.throw(_("Chunk overlap must be less than chunk size"))
 
 	def validate_vector_settings(self):
+		from huf.ai.knowledge.embedding_dimensions import apply_embedding_size
+
+		apply_embedding_size(self)
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
 			if not self.embedding_model:
 				frappe.throw(_("Embedding Model is required for vector knowledge types"))
@@ -141,7 +144,9 @@ class KnowledgeSource(Document):
 		# Check if embedding_model or embedding_provider changed
 		old_model = frappe.db.get_value("Knowledge Source", self.name, "embedding_model")
 		old_provider = frappe.db.get_value("Knowledge Source", self.name, "embedding_provider")
-		if old_model != self.embedding_model or old_provider != self.embedding_provider:
+		old_size = frappe.db.get_value("Knowledge Source", self.name, "embedding_dimensions") or None
+		size_changed = old_size != (self.get("embedding_dimensions") or None)
+		if old_model != self.embedding_model or old_provider != self.embedding_provider or size_changed:
 			frappe.msgprint(
 				_(
 					"Warning: You changed the embedding model or provider, but this Knowledge Source "
@@ -330,6 +335,7 @@ def test_connection(knowledge_source: str):
 				model=config["model"],
 				api_key=config.get("api_key"),
 				api_base=config.get("api_base"),
+				dimensions=config.get("dimensions"),
 			)
 
 		try:
