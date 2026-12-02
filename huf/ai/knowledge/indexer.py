@@ -219,7 +219,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 		return {
 			"status": "error",
-			"error": str(e),
+			"error": plain,
 		}
 
 
@@ -322,7 +322,7 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 
 		source.reload()
 		source.status = "Error"
-		source.error_message = str(e)[:500]
+		source.error_message = stored_error(e, None)
 		source.save(ignore_permissions=True)
 		frappe.db.commit()
 
@@ -330,7 +330,7 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 
 		return {
 			"status": "error",
-			"error": str(e),
+			"error": source.error_message,
 		}
 
 
