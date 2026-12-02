@@ -31,6 +31,7 @@ _EXPECTED_BUILTIN_TYPES = (
 	"condition",
 	"transform",
 	"foreach",
+	"parallel",
 	"validate",
 	"output",
 	"state.get",

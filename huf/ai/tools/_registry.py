@@ -2442,6 +2442,20 @@ FLOW_BUILDER_READ_TOOLS = [
 			_p("node_id", required=True, description="Step id inside the flow"),
 		],
 	},
+	{
+		"tool_name": "validate_flow_draft",
+		"description": (
+			"Check a flow in one report: structure, unfinished steps, sensitive steps, permission gaps and preflight. "
+			"Each row names the step and field and, where safe, a fix operation for update_flow_draft. "
+			"mode 'publish' (default) is strict; 'draft' treats unfinished work as warnings. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.validate_flow_draft",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("mode", description="'publish' (default) or 'draft'"),
+		],
+	},
 ]
 
 FLOW_BUILDER_WRITE_TOOLS = [
@@ -2485,6 +2499,165 @@ FLOW_BUILDER_WRITE_TOOLS = [
 		"function_path": "huf.ai.tools.hub.flow_builder.fork_flow_to_draft",
 		"category": "Flow Builder",
 		"parameters": [_p("flow_id", required=True, description="Flow id to copy")],
+	},
+]
+
+FLOW_BUILDER_PUBLISH_TOOLS = [
+	{
+		"tool_name": "preview_flow_publish",
+		"description": (
+			"Show what publishing a flow would change: added, removed and changed steps and connections against the "
+			"live version, the publish validation report, sensitive steps and a fingerprint. Read-only. Call it "
+			"before publish_flow_draft."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.preview_flow_publish",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_id", required=True, description="Flow id")],
+	},
+	{
+		"tool_name": "publish_flow_draft",
+		"description": (
+			"Publish a Draft flow (make it Active). Needs the fingerprint from preview_flow_publish. The call is "
+			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.publish_flow_draft",
+		"category": "Flow Builder",
+		"requires_confirmation": 1,
+		"confirmation_summary_path": "huf.ai.tool_confirmation.flow_publish_summary",
+		"parameters": [
+			_p("flow_id", required=True, description="Draft flow id"),
+			_p("fingerprint", required=True, description="fingerprint from preview_flow_publish"),
+		],
+	},
+]
+
+FLOW_BUILDER_TEST_TOOLS = [
+	{
+		"tool_name": "generate_flow_test_payload",
+		"description": (
+			"Make sample trigger payloads (typical, minimal, edge) for a flow from its trigger and DocType fields. "
+			"Same flow gives the same payloads. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.generate_flow_test_payload",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("scenarios", type="integer", description="How many payloads, 1 to 5 (default 3)"),
+		],
+	},
+	{
+		"tool_name": "dry_run_flow",
+		"description": (
+			"Run a flow in TEST mode only. Sends and changes are simulated and flagged; reads use real data under your "
+			"permissions. Returns a per-node trace. Approval steps pause the run and are reported, never approved. "
+			"Needs a finished flow. Limited runs per hour."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.dry_run_flow",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("payload", type="object", description="Trigger payload (see generate_flow_test_payload)"),
+			_p("wait", type="boolean", description="true (default) = wait for the run to finish or pause"),
+		],
+	},
+]
+
+# Flow diagnosis (T06-PR8): read-only traces of a failed run and a validated fix proposal. Nothing is applied here.
+FLOW_BUILDER_DIAGNOSIS_TOOLS = [
+	{
+		"tool_name": "get_flow_run_trace",
+		"description": (
+			"Get a flow run's summary and its per-step tool trace (status, effect, duration, masked error), "
+			"up to 50 steps. Needs read access to the run. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.get_flow_run_trace",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_run_id", required=True, description="Flow run id")],
+	},
+	{
+		"tool_name": "diagnose_flow_run",
+		"description": (
+			"Explain why a flow run failed: the failed step, a plain cause, the evidence, and a suggested "
+			"update_flow_draft operation only when the fix is exact. Says so when there is no automatic fix. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.diagnose_flow_run",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_run_id", required=True, description="Flow run id")],
+	},
+	{
+		"tool_name": "get_agent_run_trace",
+		"description": (
+			"Get an agent run's status, error and tool calls (masked, up to 50). Visible to the run's owner, "
+			"System Managers and users with agent.view_all. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.get_agent_run_trace",
+		"category": "Flow Builder",
+		"parameters": [_p("run_id", required=True, description="Agent Run id")],
+	},
+]
+
+SOLUTION_ASSET_TOOLS = [
+	{
+		"tool_name": "propose_procedure",
+		"description": (
+			"Preview turning a flow (flow_id) or a finished agent run (agent_run) into a deterministic Draft procedure. "
+			"Read-only; says why a flow cannot be converted."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.propose_procedure",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", description="Flow id (use this or agent_run)"),
+			_p("agent_run", description="Agent run id (use this or flow_id)"),
+		],
+	},
+	{
+		"tool_name": "create_procedure_from_proposal",
+		"description": (
+			"Create the Draft procedure for a proposal from propose_procedure. confirm=false (default) previews. "
+			"Never activates it; returns the validation check result."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.create_procedure_from_proposal",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", description="Flow id (use this or agent_run)"),
+			_p("agent_run", description="Agent run id (use this or flow_id)"),
+			_p("procedure_id", description="Optional procedure id"),
+			_p("procedure_name", description="Optional name (agent run source)"),
+			_p("procedure_graph", type="object", description="Optional edited graph from the proposal (agent run source)"),
+			_p("confirm", type="boolean", description="true = create; false (default) = preview"),
+		],
+	},
+	{
+		"tool_name": "draft_skill",
+		"description": (
+			"Create a Draft skill from instructions and existing tools. Skills hold text and tool names only, never code. "
+			"confirm=false (default) previews."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.draft_skill",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("name", required=True, description="Skill title"),
+			_p("instructions", required=True, description="What the skill tells the agent to do"),
+			_p("tools", type="array", description="Existing tool names to attach"),
+			_p("description", description="Short description"),
+			_p("confirm", type="boolean", description="true = create; false (default) = preview"),
+		],
+	},
+	{
+		"tool_name": "propose_eval_cases",
+		"description": (
+			"Make regression test cases for a flow or agent as data (input plus pass/fail criteria). Saved only when "
+			"you name an existing evaluation dataset and pass confirm=true."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.propose_eval_cases",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", description="Flow id (use this or agent)"),
+			_p("agent", description="Agent name (use this or flow_id)"),
+			_p("n", type="integer", description="How many cases (default 5, max 20)"),
+			_p("dataset", description="Existing evaluation dataset to save into"),
+			_p("confirm", type="boolean", description="true = save into dataset; false (default) = preview"),
+		],
 	},
 ]
 
@@ -2942,6 +3115,10 @@ ALL_INTEGRATION_TOOLS = (
 	+ BUILDER_TOOLS
 	+ FLOW_BUILDER_READ_TOOLS
 	+ FLOW_BUILDER_WRITE_TOOLS
+	+ FLOW_BUILDER_DIAGNOSIS_TOOLS
+	+ FLOW_BUILDER_TEST_TOOLS
+	+ SOLUTION_ASSET_TOOLS
+	+ FLOW_BUILDER_PUBLISH_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
@@ -3000,6 +3177,7 @@ SIDE_EFFECT_OVERRIDES = {
 	"lms_send_certificate": "external",
 	# Flow Builder write tools create or change Flow documents (eval mode must deny them).
 	"create_flow_draft": "write", "update_flow_draft": "write", "fork_flow_to_draft": "write",
+	"preview_flow_publish": "read", "publish_flow_draft": "write",
 }
 
 
