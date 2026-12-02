@@ -6,14 +6,17 @@ IN_PROGRESS_SOURCE = ("Indexing", "Rebuilding")
 
 
 def fold_counts(rows) -> dict:
-	"""Fold ``{status, count}`` rows into total/indexed/pending/failed (skipped inputs ignored)."""
-	c = {"total": 0, "indexed": 0, "pending": 0, "failed": 0}
+	"""Fold ``{status, count}`` rows into total/indexed/pending/failed/skipped.
+
+	Mirror of foldCounts in sourceHealth.ts: ``total`` counts every row, Skipped included.
+	"""
+	c = {"total": 0, "indexed": 0, "pending": 0, "failed": 0, "skipped": 0}
 	for r in rows:
 		status, n = r.get("status"), int(r.get("count") or 0)
-		if status == "Skipped":
-			continue
 		c["total"] += n
-		if status == "Indexed":
+		if status == "Skipped":
+			c["skipped"] += n
+		elif status == "Indexed":
 			c["indexed"] += n
 		elif status in ("Pending", "Processing"):
 			c["pending"] += n

@@ -1,0 +1,22 @@
+[
+	{
+		"cited": true,
+		"cited_via": "marker",
+		"n": 1,
+		"ref": "refunds.md#1",
+		"score": 0.812,
+		"snippet": "Refunds take 14 days.",
+		"source": "KS-hybrid",
+		"title": "refunds.md"
+	},
+	{
+		"cited": false,
+		"cited_via": null,
+		"n": 2,
+		"ref": null,
+		"score": 0.4,
+		"snippet": "Shipping is free over 50.",
+		"source": "KS-hybrid",
+		"title": "shipping.md"
+	}
+]

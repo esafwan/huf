@@ -1,0 +1,78 @@
+{
+	"has_more": false,
+	"items": [
+		{
+			"counts": {
+				"failed": 0,
+				"indexed": 0,
+				"pending": 0,
+				"skipped": 0,
+				"total": 0
+			},
+			"creation": "2026-05-01 00:00:00",
+			"description": "d",
+			"disabled": 0,
+			"health": "broken",
+			"knowledge_type": "sqlite_fts",
+			"modified": "2026-06-02 00:00:00",
+			"name": "KS-b",
+			"reason": "Invalid API key or credentials.",
+			"scope": "Site",
+			"source_name": "B",
+			"status": "Error",
+			"total_chunks": 4
+		},
+		{
+			"counts": {
+				"failed": 1,
+				"indexed": 2,
+				"pending": 0,
+				"skipped": 0,
+				"total": 3
+			},
+			"creation": "2026-05-01 00:00:00",
+			"description": "d",
+			"disabled": 0,
+			"health": "attention",
+			"knowledge_type": "sqlite_fts",
+			"modified": "2026-06-03 00:00:00",
+			"name": "KS-c",
+			"reason": "1 document could not be read. We could not read this file.",
+			"scope": "Site",
+			"source_name": "C",
+			"status": "Ready",
+			"total_chunks": 4
+		},
+		{
+			"counts": {
+				"failed": 0,
+				"indexed": 3,
+				"pending": 0,
+				"skipped": 0,
+				"total": 3
+			},
+			"creation": "2026-05-01 00:00:00",
+			"description": "d",
+			"disabled": 0,
+			"health": "ready",
+			"knowledge_type": "sqlite_fts",
+			"modified": "2026-06-01 00:00:00",
+			"name": "KS-a",
+			"reason": "",
+			"scope": "Site",
+			"source_name": "A",
+			"status": "Ready",
+			"total_chunks": 4
+		}
+	],
+	"summary": {
+		"attention": 1,
+		"broken": 1,
+		"empty": 0,
+		"paused": 0,
+		"ready": 1,
+		"total": 3,
+		"updating": 0
+	},
+	"total": 3
+}

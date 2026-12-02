@@ -1,0 +1,133 @@
+{
+	"citations": {
+		"available": true,
+		"by_source": [
+			{
+				"cited": 1,
+				"hit_rate": 1.0,
+				"retrieved": 1,
+				"source": "KS-hybrid"
+			},
+			{
+				"cited": 0,
+				"hit_rate": 0.0,
+				"retrieved": 1,
+				"source": "KS-vec"
+			}
+		],
+		"cited": 1,
+		"hit_rate": 0.5,
+		"never_cited": [
+			{
+				"retrieved": 1,
+				"source": "KS-vec",
+				"title": "old.md"
+			}
+		],
+		"retrieved": 2,
+		"runs": 1
+	},
+	"days": 2,
+	"health": {
+		"indexing": 0,
+		"not_working": 1,
+		"paused": 0,
+		"problems": [
+			{
+				"label": "Hybrid",
+				"pill": "Needs attention",
+				"reason": "1 document(s) could not be read. We could not read this file.",
+				"source": "KS-hybrid"
+			},
+			{
+				"label": "Vec",
+				"pill": "Not working",
+				"reason": "Invalid API key or credentials.",
+				"source": "KS-vec"
+			}
+		],
+		"sources": 2,
+		"working": 1
+	},
+	"ingestion": {
+		"counts": {
+			"failed": 1,
+			"running": 2
+		},
+		"rows": [
+			{
+				"document": "a.pdf",
+				"error": "We could not read this file.",
+				"name": "KI-1",
+				"source": "KS-hybrid",
+				"status": "Error"
+			}
+		]
+	},
+	"missed": {
+		"available": true,
+		"rows": [
+			{
+				"count": 2,
+				"kind": "low_score",
+				"query": "refund timing",
+				"source": "KS-hybrid",
+				"sources": [
+					"KS-hybrid",
+					"KS-vec"
+				],
+				"top_score": null
+			}
+		]
+	},
+	"retrieval": {
+		"available": true,
+		"current": {
+			"avg_top_score": 0.605,
+			"low_score_rate": 0.3333,
+			"p95_latency_ms": 80,
+			"searches": 3,
+			"zero_result_rate": 0.3333
+		},
+		"low_score_threshold": 0.5,
+		"prior": {
+			"avg_top_score": 0.605,
+			"low_score_rate": 0.3333,
+			"p95_latency_ms": 80,
+			"searches": 3,
+			"zero_result_rate": 0.3333
+		},
+		"series": [
+			{
+				"avg_top_score": 0.31,
+				"day": "2026-06-01",
+				"searches": 2,
+				"zero_result_rate": 0.5
+			},
+			{
+				"avg_top_score": 0.9,
+				"day": "2026-06-02",
+				"searches": 1,
+				"zero_result_rate": 0.0
+			}
+		]
+	},
+	"usage": {
+		"agents": [
+			{
+				"agent": "Support",
+				"cost": 0.0123,
+				"searches": 2
+			},
+			{
+				"agent": "Sales",
+				"cost": 0.004,
+				"searches": 1
+			}
+		],
+		"available": true,
+		"cost_note": "Cost is the total of Agent Runs that searched knowledge, not the search alone.",
+		"total_cost": 0.0163,
+		"total_searches": 3
+	}
+}

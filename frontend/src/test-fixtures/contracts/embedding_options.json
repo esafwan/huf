@@ -1,0 +1,19 @@
+{
+	"models": [
+		{
+			"model_id": "gemini/gemini-embedding-001",
+			"model_name": "gemini-embedding-001",
+			"provider": "Gem"
+		}
+	],
+	"providers": [
+		{
+			"label": "Google Gemini",
+			"name": "Gem"
+		},
+		{
+			"label": "Anthropic",
+			"name": "Ant"
+		}
+	]
+}
