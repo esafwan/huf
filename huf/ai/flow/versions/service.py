@@ -251,14 +251,14 @@ def compare_versions(
 	"""Compare two published versions, or compare ``from_version`` against current Draft when ``to_version`` is omitted or ``'draft'``."""
 	flow_doc = _get_flow_doc(flow_id, "read")
 	from_doc = _get_version_doc(flow_doc.name, from_version)
-	from_graph = _redact_graph_for_doc(flow_doc, from_doc.definition_json)
+	from_graph = drop_webhook_secrets(_parse_json(from_doc.definition_json))
 
 	if to_version is None or str(to_version).lower() == "draft":
-		to_graph = _redact_graph_for_doc(flow_doc, flow_doc.definition_json)
+		to_graph = drop_webhook_secrets(_parse_json(flow_doc.definition_json))
 		to_label = "draft"
 	else:
 		to_doc = _get_version_doc(flow_doc.name, to_version)
-		to_graph = _redact_graph_for_doc(flow_doc, to_doc.definition_json)
+		to_graph = drop_webhook_secrets(_parse_json(to_doc.definition_json))
 		to_label = to_doc.version_no
 
 	diff = diff_flow_graphs(from_graph, to_graph)

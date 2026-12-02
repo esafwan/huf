@@ -55,7 +55,14 @@ def has_permission(doc, ptype=None, user=None):
 	user = user or frappe.session.user
 	if user == "Administrator" or "System Manager" in frappe.get_roles(user):
 		return True
-	flow_name = doc.get("flow_definition") if hasattr(doc, "get") else None
+	if doc is None:
+		return True
+	if isinstance(doc, str):
+		flow_name = frappe.db.get_value("Flow Version", doc, "flow_definition")
+	elif hasattr(doc, "get"):
+		flow_name = doc.get("flow_definition")
+	else:
+		flow_name = None
 	if not flow_name:
 		return False
 	row = frappe.db.get_value("Flow Definition", flow_name, ["is_system", "owner_app"], as_dict=True)

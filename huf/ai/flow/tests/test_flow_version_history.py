@@ -230,24 +230,34 @@ class TestFlowVersionService(unittest.TestCase):
 			name="flow-1",
 			flow_id="flow-1",
 			status="Active",
-			definition_json=json.dumps(_graph("draft", secret="live-secret")),
+			definition_json=json.dumps(_graph("v1", secret="live-secret")),
 		)
-		v1 = _FakeDoc(name="FV-00001", version_no=1, definition_json=json.dumps(_graph("v1", secret="old-secret")))
+		# Stored Flow Version snapshots already have webhook secrets stripped
+		v1 = _FakeDoc(name="FV-00001", version_no=1, definition_json=json.dumps(_graph("v1")))
 
+		for see_secrets in (False, True):
+			with (
+				mock.patch.object(versions_service, "_get_flow_doc", return_value=flow_doc),
+				mock.patch.object(versions_service, "_get_version_doc", return_value=v1),
+				mock.patch.object(versions_service, "can_see_secrets", return_value=see_secrets),
+			):
+				res = versions_service.compare_versions("flow-1", 1, "draft")
+
+			self.assertEqual(res["to_version"], "draft")
+			dumped = json.dumps(res)
+			self.assertNotIn("live-secret", dumped)
+			self.assertTrue(res["diff"]["summary"]["identical"], f"expected identical diff when see_secrets={see_secrets}")
+
+	def test_has_permission_accepts_docname_string(self):
+		from huf.huf.doctype.flow_version.flow_version import has_permission
+
+		fake_db = mock.MagicMock()
+		fake_db.get_value.side_effect = ["flow-1", {"is_system": 0, "owner_app": ""}]
 		with (
-			mock.patch.object(versions_service, "_get_flow_doc", return_value=flow_doc),
-			mock.patch.object(versions_service, "_get_version_doc", return_value=v1),
-			mock.patch.object(versions_service, "can_see_secrets", return_value=False),
+			mock.patch.object(frappe, "get_roles", return_value=["Huf Manager"]),
+			mock.patch.object(frappe, "db", fake_db),
 		):
-			res = versions_service.compare_versions("flow-1", 1, "draft")
-
-		self.assertEqual(res["to_version"], "draft")
-		dumped = json.dumps(res)
-		self.assertNotIn("live-secret", dumped)
-		self.assertNotIn("old-secret", dumped)
-		# Both v1 (no secret) and draft (secret hidden) should only diff prompt
-		self.assertEqual(len(res["diff"]["nodes_modified"]), 1)
-		self.assertEqual(res["diff"]["nodes_modified"][0]["id"], "a1")
+			self.assertTrue(has_permission("FV-00001", "read", user="mgr@example.com"))
 
 	def test_restore_version_sets_draft_and_preserves_live_webhook_secret(self):
 		flow_doc = mock.MagicMock()
