@@ -206,7 +206,7 @@ class TestIndexerUsageWiring(unittest.TestCase):
 			indexer, "_build_backend_config", return_value={}
 		), patch.object(indexer, "update_source_stats"), patch(
 			"huf.ai.knowledge.hooks.recompute_source_status"
-		), patch.object(indexer, "record_embedding_usage") as record:
+		), patch.object(indexer, "record_embedding_usage") as record, patch.object(indexer, "now_datetime"):
 			result = indexer.process_knowledge_input("KI-1", skip_lock=True)
 		return result, doc, source, record
 
