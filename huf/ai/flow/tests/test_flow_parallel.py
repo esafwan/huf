@@ -8,10 +8,12 @@ import unittest
 from unittest.mock import patch
 
 from huf.ai.flow import engine as flow_engine
-from huf.ai.flow.parallel.context import WorkerFlowRunProxy, merge_worker_contexts
+from huf.ai.flow.parallel.context import FlowWorkerContext, WorkerFlowRunProxy, merge_worker_contexts
 from huf.ai.flow.parallel.executor import exec_foreach_parallel, exec_parallel
+from huf.ai.flow.testrun import gate as test_gate
 from huf.ai.graph.executor import GraphContext
 from huf.ai.graph.validation.flow_validation import validate_flow
+from huf.ai.graph.validation.parallel_checks import flow_parallel_body_issues
 from huf.ai.graph.validator import MODE_PUBLISH, validate_flow_graph
 
 
@@ -258,6 +260,58 @@ class TestFlowParallelExecution(unittest.TestCase):
 		self.assertEqual(len(res["skipped"]), 1)
 		self.assertEqual(res["skipped"][0]["index"], 2)
 
+	def test_parallel_join_all_failure_does_not_merge_partial_branch_context(self):
+		p_node = {"id": "p", "type": "parallel", "config": {"branches": [["b0"], ["b1"]], "join": "all", "on_branch_error": "fail"}}
+		b0 = _transform_node("b0", "ok")
+		b1 = _transform_node("b1", "bad")
+		settings = _settings_for([p_node, b0, b1])
+
+		def fake_exec(fr, node, st):
+			if node["id"] == "b1":
+				return {"status": "failed", "error": "boom"}
+			st.context.set("leaked", "should_not_merge")
+			return {"status": "success", "output": "ok"}
+
+		with patch.object(flow_engine, "_execute_node", side_effect=fake_exec), patch.object(flow_engine, "_persist_context"):
+			res = exec_parallel(_FakeFlowRun(), p_node, p_node["config"], settings, context_factory=_context_factory)
+
+		self.assertEqual(res["status"], "failed")
+		self.assertNotIn("b0", settings.context.node_outputs)
+		self.assertNotIn("leaked", settings.context.data)
+
+	def test_worker_context_rebinds_flow_run_step_ids_and_step_test_scope(self):
+		p_node = {"id": "p", "type": "parallel", "config": {"branches": [["b0"]], "join": "all"}}
+		b0 = _transform_node("b0", "ok")
+		settings = _settings_for([p_node, b0])
+		settings.context.step_ids = frozenset({"p", "b0"})
+
+		with test_gate.step_test_scope():
+			wc = FlowWorkerContext(_FakeFlowRun(), settings)
+			self.assertTrue(wc.step_test_active)
+			seen = {}
+
+			def check_worker(w_run, w_settings, w_ctx):
+				seen["is_proxy"] = isinstance(w_run, WorkerFlowRunProxy)
+				seen["settings_flow_run_is_proxy"] = w_settings.flow_run is w_run
+				seen["step_ids"] = w_ctx.step_ids
+				seen["step_test_active"] = test_gate.step_test_active()
+				return "ok"
+
+			with patch("huf.ai.flow.parallel.context.frappe.init"), patch("huf.ai.flow.parallel.context.frappe.connect"), patch(
+				"huf.ai.flow.parallel.context.frappe.destroy"
+			), patch("huf.ai.flow.parallel.context.frappe.set_user"), patch("huf.ai.flow.parallel.context.frappe.db"):
+				# Run in a fresh thread without site bound on frappe.local
+				out = [None]
+				t = threading.Thread(target=lambda: out.__setitem__(0, wc.run(check_worker, settings.context)))
+				t.start()
+				t.join()
+
+			self.assertEqual(out[0], "ok")
+			self.assertTrue(seen["is_proxy"])
+			self.assertTrue(seen["settings_flow_run_is_proxy"])
+			self.assertEqual(seen["step_ids"], frozenset({"p", "b0"}))
+			self.assertTrue(seen["step_test_active"])
+
 
 class TestParallelValidationRules(unittest.TestCase):
 	def _base_graph(self, *, join="all", downstream_ref=False, cross_ref=False):
@@ -317,6 +371,20 @@ class TestParallelValidationRules(unittest.TestCase):
 		fv = validate_flow(g, MODE_PUBLISH)
 		self.assertFalse(fv.ok)
 		self.assertTrue(any(i.code == "WAIT_IN_PARALLEL" for i in fv.issues))
+
+	def test_flow_parallel_body_issues_ignores_sequential_foreach(self):
+		nodes_seq = [
+			{"id": "fe", "type": "foreach", "config": {"mode": "sequential", "body": ["c1"]}},
+			{"id": "c1", "type": "code.run", "config": {"code": "1+1"}},
+		]
+		self.assertEqual(flow_parallel_body_issues(nodes_seq), [])
+
+		nodes_par = [
+			{"id": "fe", "type": "foreach", "config": {"mode": "parallel", "body": ["c1"]}},
+			{"id": "c1", "type": "code.run", "config": {"code": "1+1"}},
+		]
+		issues = flow_parallel_body_issues(nodes_par)
+		self.assertTrue(any(i.code == "DISALLOWED_IN_PARALLEL" for i in issues))
 
 
 if __name__ == "__main__":

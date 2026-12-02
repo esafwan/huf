@@ -193,7 +193,7 @@ def flow_parallel_body_issues(nodes: list[dict], existing_loop_ids: set[str] | N
 				if isinstance(branch, list):
 					for member_id in branch:
 						_check_member(member_id, _("Parallel branches"), allow_existing_loop_wait=False)
-		elif ntype == "foreach":
+		elif ntype == "foreach" and cfg.get("mode") == "parallel":
 			for member_id in cfg.get("body") or []:
 				_check_member(member_id, _("Repeat for each item"), allow_existing_loop_wait=True)
 

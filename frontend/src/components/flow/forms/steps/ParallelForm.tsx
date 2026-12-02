@@ -37,7 +37,10 @@ export function ParallelForm({ nodeId, cfg, patch, f, Err, title }: ActionFormPr
             max={16}
             value={typeof cfg.max_parallel_calls === 'number' ? cfg.max_parallel_calls : ''}
             placeholder="4"
-            onChange={(e) => patch({ max_parallel_calls: e.target.value === '' ? undefined : parseInt(e.target.value, 10) })}
+            onChange={(e) => {
+              const n = parseInt(e.target.value, 10);
+              patch({ max_parallel_calls: e.target.value === '' || Number.isNaN(n) ? undefined : n });
+            }}
           />
           <FieldHint testId="flow-hint-parallel-max">Maximum number of branches running at once (1 to 16).</FieldHint>
           <Err field="max_parallel_calls" />
@@ -65,7 +68,10 @@ export function ParallelForm({ nodeId, cfg, patch, f, Err, title }: ActionFormPr
             step="any"
             value={typeof cfg.branch_timeout_s === 'number' ? cfg.branch_timeout_s : ''}
             placeholder="No limit"
-            onChange={(e) => patch({ branch_timeout_s: e.target.value === '' ? undefined : parseFloat(e.target.value) })}
+            onChange={(e) => {
+              const n = parseFloat(e.target.value);
+              patch({ branch_timeout_s: e.target.value === '' || Number.isNaN(n) ? undefined : n });
+            }}
           />
           <Err field="branch_timeout_s" />
         </div>

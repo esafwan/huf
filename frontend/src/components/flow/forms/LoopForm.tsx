@@ -63,7 +63,10 @@ export function LoopForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps)
                 max={16}
                 value={typeof cfg.max_parallel_calls === 'number' ? cfg.max_parallel_calls : ''}
                 placeholder="4"
-                onChange={(e) => patch({ max_parallel_calls: e.target.value === '' ? undefined : parseInt(e.target.value, 10) })}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value, 10);
+                  patch({ max_parallel_calls: e.target.value === '' || Number.isNaN(n) ? undefined : n });
+                }}
               />
               <Err field="max_parallel_calls" />
             </div>
@@ -77,7 +80,10 @@ export function LoopForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps)
                 step="any"
                 value={typeof cfg.timeout_s === 'number' ? cfg.timeout_s : ''}
                 placeholder="No limit"
-                onChange={(e) => patch({ timeout_s: e.target.value === '' ? undefined : parseFloat(e.target.value) })}
+                onChange={(e) => {
+                  const n = parseFloat(e.target.value);
+                  patch({ timeout_s: e.target.value === '' || Number.isNaN(n) ? undefined : n });
+                }}
               />
               <Err field="timeout_s" />
             </div>

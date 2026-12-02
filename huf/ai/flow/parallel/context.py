@@ -45,6 +45,7 @@ def branch_context_copy(ctx: GraphContext) -> GraphContext:
 	cloned.node_outputs = _safe_deepcopy(dict(ctx.node_outputs))
 	cloned.foreach_frames = _safe_deepcopy(list(ctx.foreach_frames))
 	cloned.loop_vars = set(ctx.loop_vars)
+	cloned.step_ids = getattr(ctx, "step_ids", frozenset())
 	return cloned
 
 
@@ -72,21 +73,32 @@ class WorkerFlowRunProxy:
 		return None
 
 
+def _safe_frappe_attr(obj: Any, attr: str, default: Any = None) -> Any:
+	try:
+		return getattr(obj, attr, default)
+	except RuntimeError:
+		return default
+
+
 def _default_frappe_worker_runner(
 	site: str | None,
+	sites_path: str | None,
 	user: str | None,
 	lang: str | None,
 	in_test: bool,
 	mute_emails: bool,
-	test_run_active: bool,
+	step_test_active: bool,
 	fn: Callable[[], Any],
 ) -> Any:
 	"""Run ``fn`` with a thread-local Frappe DB connection, committing on success or rolling back on error."""
 	created_local = False
-	if site and not getattr(frappe.local, "site", None):
-		frappe.init(site=site)
-		frappe.connect()
+	if site and not _safe_frappe_attr(getattr(frappe, "local", None), "site", None):
 		created_local = True
+		init_kwargs = {"site": site}
+		if sites_path:
+			init_kwargs["sites_path"] = sites_path
+		frappe.init(**init_kwargs)
+		frappe.connect()
 	try:
 		if created_local:
 			if user:
@@ -95,18 +107,18 @@ def _default_frappe_worker_runner(
 				frappe.local.lang = lang
 			frappe.flags.in_test = in_test
 			frappe.flags.mute_emails = mute_emails
-		if test_run_active:
+		if step_test_active:
 			from huf.ai.flow.testrun import gate as test_gate
 
-			with test_gate.active():
+			with test_gate.step_test_scope():
 				res = fn()
 		else:
 			res = fn()
-		if created_local and getattr(frappe.local, "db", None):
+		if created_local and _safe_frappe_attr(getattr(frappe, "local", None), "db", None):
 			frappe.db.commit()
 		return res
 	except Exception:
-		if created_local and getattr(frappe.local, "db", None):
+		if created_local and _safe_frappe_attr(getattr(frappe, "local", None), "db", None):
 			frappe.db.rollback()
 		raise
 	finally:
@@ -123,17 +135,20 @@ class FlowWorkerContext:
 		self.context_factory = context_factory
 		self.parent_ctxvars = contextvars.copy_context()
 
-		self.site = getattr(getattr(frappe, "local", None), "site", None)
-		self.user = getattr(getattr(frappe, "session", None), "user", None)
-		self.lang = getattr(getattr(frappe, "local", None), "lang", None)
-		self.in_test = bool(getattr(getattr(frappe, "flags", None), "in_test", False))
-		self.mute_emails = bool(getattr(getattr(frappe, "flags", None), "mute_emails", False))
+		local = getattr(frappe, "local", None)
+		self.site = _safe_frappe_attr(local, "site", None)
+		self.sites_path = _safe_frappe_attr(local, "sites_path", None)
+		self.user = _safe_frappe_attr(getattr(frappe, "session", None), "user", None)
+		self.lang = _safe_frappe_attr(local, "lang", None)
+		flags = getattr(frappe, "flags", None)
+		self.in_test = bool(_safe_frappe_attr(flags, "in_test", False))
+		self.mute_emails = bool(_safe_frappe_attr(flags, "mute_emails", False))
 		try:
 			from huf.ai.flow.testrun import gate as test_gate
 
-			self.test_run_active = bool(test_gate.is_test_run())
+			self.step_test_active = bool(self.site and test_gate.step_test_active())
 		except Exception:  # noqa: BLE001
-			self.test_run_active = False
+			self.step_test_active = False
 
 	def run(self, fn: Callable[[Any, dict, GraphContext], Any], parent_ctx: GraphContext) -> Any:
 		"""Execute ``fn(worker_flow_run, worker_settings, worker_ctx)`` in an isolated thread context."""
@@ -146,6 +161,8 @@ class FlowWorkerContext:
 		worker_settings = copy.copy(self.settings)
 		worker_settings["_parallel_worker"] = True
 		worker_settings["context"] = worker_ctx
+		if hasattr(worker_settings, "flow_run"):
+			worker_settings.flow_run = worker_flow_run
 		if hasattr(worker_settings, "context"):
 			worker_settings.context = worker_ctx
 		if hasattr(worker_settings, "conversation"):
@@ -157,11 +174,12 @@ class FlowWorkerContext:
 		return self.parent_ctxvars.copy().run(
 			_default_frappe_worker_runner,
 			self.site,
+			self.sites_path,
 			self.user,
 			self.lang,
 			self.in_test,
 			self.mute_emails,
-			self.test_run_active,
+			self.step_test_active,
 			_invoke,
 		)
 

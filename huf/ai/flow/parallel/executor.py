@@ -20,12 +20,17 @@ from huf.ai.graph.validation.parallel_checks import is_disallowed_concurrent_nod
 from huf.ai.transaction import commit_if_background
 
 
-def _start_cancel_poller(flow_run: Any, cancel_event: threading.Event, interval_s: float = 0.25) -> threading.Event:
+def _start_cancel_poller(
+	flow_run: Any,
+	cancel_event: threading.Event,
+	interval_s: float = 0.25,
+) -> tuple[threading.Event, threading.Event]:
 	"""Poll ``run_cancelled`` on the orchestrator side until ``stop_poll`` is set."""
 	stop_poll = threading.Event()
+	external_cancel = threading.Event()
 	run_name = getattr(flow_run, "name", None)
 	if not run_name or isinstance(run_name, str) and run_name.startswith("_fake"):
-		return stop_poll
+		return stop_poll, external_cancel
 
 	def _poll() -> None:
 		from huf.ai.flow.engine import run_cancelled
@@ -33,6 +38,7 @@ def _start_cancel_poller(flow_run: Any, cancel_event: threading.Event, interval_
 		while not stop_poll.wait(interval_s):
 			try:
 				if run_cancelled(run_name):
+					external_cancel.set()
 					cancel_event.set()
 					return
 			except Exception:  # noqa: BLE001
@@ -40,7 +46,7 @@ def _start_cancel_poller(flow_run: Any, cancel_event: threading.Event, interval_
 
 	t = threading.Thread(target=_poll, daemon=True, name=f"huf-cancel-{run_name}")
 	t.start()
-	return stop_poll
+	return stop_poll, external_cancel
 
 
 def _run_concurrent_sub_chain(
@@ -163,7 +169,7 @@ def exec_parallel(
 	sem = _graph_semaphore(settings)
 
 	commit_if_background()
-	stop_poll = _start_cancel_poller(flow_run, cancel_event)
+	stop_poll, external_cancel = _start_cancel_poller(flow_run, cancel_event)
 
 	def _run_branch(branch_ids: list[str]) -> dict:
 		def _inner(w_flow_run, w_settings, w_ctx):
@@ -198,6 +204,9 @@ def exec_parallel(
 
 	diffs: list[dict] = []
 	branch_summaries: list[dict] = []
+	if external_cancel.is_set():
+		return {"status": "failed", "error": "cancelled"}
+
 	results: list[Any] = []
 	succeeded_indices: list[int] = []
 	first_error: str | None = None
@@ -217,6 +226,9 @@ def exec_parallel(
 			results.append(None)
 			branch_summaries.append({"index": item.index, "ok": False, "error": err, "timed_out": item.timed_out})
 
+	if join == "all" and on_branch_error != "continue" and first_error is not None:
+		return {"status": "failed", "error": f"Parallel step '{node_id}' failed: {first_error}"}
+
 	merge_err = merge_worker_contexts(ctx, diffs, node_id=node_id, max_writes=limits.get("max_writes"))
 	if merge_err:
 		return {"status": "failed", "error": merge_err}
@@ -232,16 +244,7 @@ def exec_parallel(
 			"winner_output": results[winner_idx],
 			"branches": branch_summaries,
 		}
-	elif join == "all_settled" or on_branch_error == "continue":
-		out = {
-			"branches_completed": len(succeeded_indices),
-			"join": join,
-			"branches": branch_summaries,
-			"results": results,
-		}
 	else:
-		if first_error is not None:
-			return {"status": "failed", "error": f"Parallel step '{node_id}' failed: {first_error}"}
 		out = {
 			"branches_completed": len(succeeded_indices),
 			"join": join,
@@ -291,7 +294,7 @@ def exec_foreach_parallel(
 	sem = _graph_semaphore(settings)
 
 	commit_if_background()
-	stop_poll = _start_cancel_poller(flow_run, cancel_event)
+	stop_poll, external_cancel = _start_cancel_poller(flow_run, cancel_event)
 
 	def _run_item(idx: int, item: Any) -> dict:
 		def _inner(w_flow_run, w_settings, w_ctx):
@@ -326,6 +329,9 @@ def exec_foreach_parallel(
 	finally:
 		stop_poll.set()
 		commit_if_background()
+
+	if external_cancel.is_set():
+		return {"status": "failed", "error": "cancelled"}
 
 	results: list[Any] = []
 	skipped: list[dict] = []
