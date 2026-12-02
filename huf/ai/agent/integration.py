@@ -11,6 +11,7 @@ from litellm import token_counter
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
+from huf.ai.cost_source import resolve_cost_source
 from huf.ai import run_delivery
 from huf.ai.tools.functions import (
 	create_document,
@@ -2669,7 +2670,7 @@ def _execute_agent_run(
                     "round_prompt_tokens": round_prompt_tokens,
                     "composition_reconciliation": composition_reconciliation,
                 }),
-                "cost_source": "provider_reported" if getattr(result, "cost", None) is not None else "unknown",
+                "cost_source": resolve_cost_source(resolved_model, cost),
                 "cost_calculation_status": "calculated" if cost is not None else "unavailable",
             })
 
@@ -4401,7 +4402,7 @@ async def _run_agent_stream_impl(
                             "round_prompt_tokens": round_prompt_tokens,
                             "composition_reconciliation": composition_reconciliation,
                         }),
-                        "cost_source": "provider_reported" if chunk.get("cost") is not None else "unknown",
+                        "cost_source": resolve_cost_source(resolved_model, cost),
                         "cost_calculation_status": "calculated" if cost is not None else "unavailable",
                         "end_time": now_datetime()
                     }
