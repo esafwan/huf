@@ -384,6 +384,7 @@ scheduler_events = {
 
 # >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
+scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
 # <<< H-W5-05
 
 # Testing
