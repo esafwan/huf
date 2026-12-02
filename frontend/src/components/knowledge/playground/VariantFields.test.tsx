@@ -66,3 +66,42 @@ describe('VariantFields mode control', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ minScore: 0.45 }));
   });
 });
+
+describe('VariantFields score scale (mutation gaps)', () => {
+  const rrf = { kind: 'rank_fusion' as const, suggestedMin: 0.02, supportedModes: null };
+  it('suggests a minimum for a single source and Apply sets it', () => {
+    const onChange = vi.fn();
+    render(<VariantFields {...props} onChange={onChange} v={DEFAULT_VARIANT} meta={rrf} />);
+    expect(screen.getByTestId('a-suggested-min')).toHaveTextContent('Suggested minimum: 0.02');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ minScore: 0.02 }));
+  });
+  it('hides the suggestion once it is applied', () => {
+    render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, minScore: 0.02 }} meta={rrf} />);
+    expect(screen.queryByTestId('a-suggested-min')).toBeNull();
+  });
+  it('hides the suggestion and the rank-fusion range for several sources', () => {
+    render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, minScore: 0.5 }} meta={rrf} multiSource />);
+    expect(screen.queryByTestId('a-suggested-min')).toBeNull();
+    expect(screen.getByRole('slider', { name: /min score/i })).toHaveAttribute('aria-valuemax', '1');
+  });
+  it('uses the source kind for the slider range and step', () => {
+    const onChange = vi.fn();
+    render(<VariantFields {...props} onChange={onChange} v={{ ...DEFAULT_VARIANT, minScore: 0.01 }} meta={rrf} />);
+    const slider = screen.getByRole('slider', { name: /min score/i });
+    expect(slider).toHaveAttribute('aria-valuemax', '0.05');
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ minScore: 0.015 }));
+  });
+  it('says when the picked mode is not available for the backend', () => {
+    const meta = { kind: null, suggestedMin: null, supportedModes: ['keyword' as const] };
+    render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, mode: 'vector' }} meta={meta} />);
+    expect(screen.getByText('Not available for this backend. It runs Keyword.')).toBeInTheDocument();
+  });
+  it('does not say so for several sources', () => {
+    const meta = { kind: null, suggestedMin: null, supportedModes: ['keyword' as const] };
+    render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, mode: 'vector' }} meta={meta} multiSource />);
+    expect(screen.queryByText(/Not available for this backend/)).toBeNull();
+  });
+});

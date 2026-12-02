@@ -43,3 +43,18 @@ class TestDedup(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestDedupMutationGaps(unittest.TestCase):
+	"""Pin details that earlier tests left unguarded (mutation audit mut-frontend-a)."""
+
+	def test_title_is_trimmed_and_case_folded_in_the_key(self):
+		a = row("A", " Refunds ", "Same body.")
+		b = row("B", "refunds", "Same body.")
+		self.assertEqual(dedup_across_sources([a, b]), [a])
+
+	def test_a_source_is_listed_once_in_also_in(self):
+		a = row("A", "T", "same text")
+		out = dedup_across_sources([a, row("B", "T", "same text"), row("B", "T", "same text")])
+		self.assertEqual(out, [a])
+		self.assertEqual(a["also_in"], ["B"])
