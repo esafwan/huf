@@ -224,6 +224,45 @@ class TestLlmExtractExecutor(unittest.TestCase):
 		self.assertEqual(arr_res["status"], "failed")
 		self.assertEqual(arr_res["reason_code"], "extract_parse_error")
 
+	def test_empty_fields_with_raw_schema_allowed_and_unresolvable_ref_fails_closed(self):
+		with (
+			patch.object(flow_engine, "resolve_router_model", return_value=("OpenAI", "gpt-4o-mini")),
+			patch.object(
+				extract_node,
+				"complete_structured_json",
+				return_value={"ok": True, "response": '{"a": "ok"}', "input_tokens": 1, "output_tokens": 1, "cost": 0.0},
+			),
+		):
+			res = flow_engine._exec_llm_extract(
+				_FakeRun(),
+				{"id": "ex1"},
+				{
+					"text": "hi",
+					"fields": [],
+					"schema": {"type": "object", "properties": {"a": {"type": "string"}}},
+				},
+				{},
+			)
+		self.assertEqual(res["status"], "success")
+		self.assertEqual(res["output"], {"a": "ok"})
+
+		with (
+			patch.object(flow_engine, "resolve_router_model", return_value=("OpenAI", "gpt-4o-mini")),
+			patch.object(
+				extract_node,
+				"complete_structured_json",
+				return_value={"ok": True, "response": '{"a": "ok"}', "input_tokens": 1, "output_tokens": 1, "cost": 0.0},
+			),
+		):
+			bad_ref_res = flow_engine._exec_llm_extract(
+				_FakeRun(),
+				{"id": "ex1"},
+				{"text": "hi", "schema": {"$ref": "#/$defs/Missing"}},
+				{},
+			)
+		self.assertEqual(bad_ref_res["status"], "failed")
+		self.assertEqual(bad_ref_res["reason_code"], "invalid_config")
+
 
 if __name__ == "__main__":
 	unittest.main()

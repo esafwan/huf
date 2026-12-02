@@ -60,8 +60,8 @@ def _build_schema_from_fields(fields: list[Any]) -> tuple[dict[str, Any] | None,
 
 
 def _resolve_target_schema(config: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
-	has_fields = "fields" in config and config["fields"] is not None
-	has_schema = "schema" in config and config["schema"] is not None
+	has_fields = bool(config.get("fields"))
+	has_schema = bool(config.get("schema"))
 	if has_fields and has_schema:
 		return None, "Provide either fields or schema, not both."
 	if not has_fields and not has_schema:
@@ -197,6 +197,11 @@ def exec_llm_extract(flow_run, node: dict, config: dict, settings: dict) -> dict
 		return _failed(
 			f"Extracted output did not match schema: {exc.message}",
 			"extract_validation_error",
+		)
+	except Exception as exc:  # boundary exception handler: unresolvable $ref / schema runtime errors
+		return _failed(
+			f"Invalid extraction JSON schema: {exc}",
+			"invalid_config",
 		)
 
 	return {
