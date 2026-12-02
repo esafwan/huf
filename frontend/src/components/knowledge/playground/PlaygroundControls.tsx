@@ -44,6 +44,15 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           }}
           className="w-full"
           aria-label="Search mode"
+          onKeyDown={(e) => {
+            // APG radio group: arrows select as well as move focus.
+            const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+            if (!step) return;
+            const at = MODES.indexOf(((e.target as HTMLElement).closest('[data-testid]')?.getAttribute('data-testid') ?? '').replace(`${idPrefix}-mode-`, '') as SearchMode);
+            if (at < 0) return;
+            const next = MODES[(at + step + MODES.length) % MODES.length];
+            if (next !== v.mode) onChange({ ...v, mode: next });
+          }}
         >
           {MODES.map((m) => {
             // Each backend runs only its native mode; with several sources the mix is real, so all stay enabled.
@@ -76,6 +85,7 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
             value={[v.minScore ?? 0]}
             onValueChange={([s]) => onChange({ ...v, minScore: s === 0 ? null : s })}
             aria-label="Min score"
+            valueText={(x) => (x === 0 ? 'Off' : x.toFixed(scoreMax > 1 ? 1 : 2))}
           />
           {suggested != null && v.minScore !== suggested && (
             <p className="mt-1.5 flex items-center gap-1.5 text-micro text-steel" data-testid={`${idPrefix}-suggested-min`}>
@@ -132,6 +142,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
           options={sourceOptions}
           values={s.sources}
           onValuesChange={(v) => s.setSources(v.length ? v : s.sources)}
+          aria-label="Sources"
           placeholder="Choose sources"
           searchPlaceholder="Find a source"
         />
