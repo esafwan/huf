@@ -10,6 +10,7 @@ from huf.ai.api_support import require_permission
 from .backends import get_backend, ChunkResult
 from .ranking.score_merge import merge_rank
 from .indexer import _build_backend_config
+from . import search_health
 from .insights.retrieval_log import resolve_mode, write_log
 
 
@@ -102,7 +103,7 @@ def run_search(
 	cut by ``min_score``. ``stats`` carries per-source timing and diagnostics.
 	"""
 	started = time.monotonic()
-	kept, excluded, per_source = [], [], []
+	kept, excluded, per_source, errors = [], [], [], []
 	dropped_by_filter = 0
 
 	for source_name in sources:
@@ -146,11 +147,18 @@ def run_search(
 					excluded.append(row)
 				else:
 					kept.append(row)
+			search_health.record_success(source_name)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
 			info["skipped"] = "missing"
-		except Exception:
+		except Exception as exc:
 			info["skipped"] = "error"
+			info["error"] = search_health.reason_for(exc)
+			errors.append({"source": source_name, "reason": info["error"]})
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
+			try:
+				search_health.record_failure(source_name)
+			except Exception:
+				frappe.log_error(title=frappe.get_traceback(), message=f"Search health update failed for {source_name}")
 		finally:
 			info["latency_ms"] = int((time.monotonic() - t0) * 1000)
 
@@ -161,6 +169,7 @@ def run_search(
 	return {
 		"results": kept[:top_k],
 		"excluded": excluded,
+		"errors": errors,
 		"stats": {
 			"latency_ms": int((time.monotonic() - started) * 1000),
 			"per_source": per_source,
