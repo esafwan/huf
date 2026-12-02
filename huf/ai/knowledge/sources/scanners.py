@@ -23,6 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from ..ingestion.embedding_usage import stored_error
 from ..bulk_api import enqueue_first_slice
 from ..bulk_runner import serialize_manifest
 from .file_checks import unusable_reason
@@ -330,6 +331,7 @@ def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	except Exception as exc:  # noqa: BLE001 -- any scan failure fails the header, not the worker
 		frappe.db.rollback()
 		ctx.cleanup_created_files()
+		frappe.log_error(frappe.get_traceback(), f"Knowledge scan {ingestion_name} failed")
 		reason = scan_failure_reason(exc)
 		_fail_scan(ingestion_name, reason)
 		return {"status": "failed", "error": reason}
