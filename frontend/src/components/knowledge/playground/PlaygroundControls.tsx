@@ -47,11 +47,12 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           aria-label="Search mode"
           onKeyDown={(e) => {
             // APG radio group: arrows select as well as move focus.
+            // Only enabled modes can be picked, matching Radix roving focus; Home/End pick the first/last.
+            const on = MODES.filter((m) => multiSource || !modes?.length || modes.includes(m));
+            const at = on.indexOf(((e.target as HTMLElement).closest('[data-testid]')?.getAttribute('data-testid') ?? '').replace(`${idPrefix}-mode-`, '') as SearchMode);
             const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-            if (!step) return;
-            const at = MODES.indexOf(((e.target as HTMLElement).closest('[data-testid]')?.getAttribute('data-testid') ?? '').replace(`${idPrefix}-mode-`, '') as SearchMode);
-            if (at < 0) return;
-            const next = MODES[(at + step + MODES.length) % MODES.length];
+            const next = e.key === 'Home' ? on[0] : e.key === 'End' ? on[on.length - 1] : step && at >= 0 ? on[(at + step + on.length) % on.length] : null;
+            if (!next) return;
             if (next !== v.mode) onChange({ ...v, mode: next });
           }}
         >

@@ -73,4 +73,13 @@ describe('VariantFields mode control', () => {
     expect(screen.getByTestId('a-mode-hybrid')).toBeDisabled();
     expect(screen.getByTestId('a-mode-hybrid')).toHaveAttribute('aria-checked', 'false');
   });
+
+  it('arrow keys and Home/End never pick a mode the backend does not support', () => {
+    const onChange = vi.fn();
+    render(<VariantFields {...props} onChange={onChange} supported={['vector', 'keyword']} v={{ ...DEFAULT_VARIANT, mode: 'keyword' }} />);
+    fireEvent.keyDown(screen.getByTestId('a-mode-keyword'), { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'vector' }));
+    fireEvent.keyDown(screen.getByTestId('a-mode-keyword'), { key: 'End' });
+    expect(onChange.mock.calls.every(([x]) => x.mode !== 'hybrid')).toBe(true);
+  });
 });
