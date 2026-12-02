@@ -208,7 +208,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 					"properties": [*NODE_SCHEMA, *extra],
 				}
 			)
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			# The adapter creates a default collection; searches then use the exact post-filter path.
 			frappe.logger().warning(f"Weaviate exact-scope collection not created: {exc!s}")
 
@@ -222,7 +222,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 					for p in config.properties
 				}
 				self._exact_scope = all(tokens.get(name) == "field" for name in SCOPE_PROPS)
-			except Exception:
+			except Exception:  # noqa: BLE001
 				self._exact_scope = False
 		return self._exact_scope
 
@@ -300,7 +300,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			collection = self.client.collections.get(self.index_name)
 			result = collection.aggregate.over_all(filters=self._scope_filter(input_id), total_count=True)
 			return int(getattr(result, "total_count", 0) or 0)
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			frappe.logger().warning(f"Weaviate count failed for {self.knowledge_source}: {exc!s}")
 			return 0
 
@@ -334,7 +334,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		if not query or not query.strip():
 			return []
 		if not self._initialized:
-			raise RuntimeError("Backend not initialized. Call initialize() first.")
+			raise RuntimeError("Backend not initialized. Call initialize() first.")  # noqa: TRY003
 
 		from llama_index.core.vector_stores import VectorStoreQuery
 
@@ -375,7 +375,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:
-			raise RuntimeError("Backend not initialized. Call initialize() first.")
+			raise RuntimeError("Backend not initialized. Call initialize() first.")  # noqa: TRY003
 
 		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
 
@@ -424,7 +424,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def clear(self) -> None:
 		if not self._initialized:
-			raise RuntimeError("Backend not initialized. Call initialize() first.")
+			raise RuntimeError("Backend not initialized. Call initialize() first.")  # noqa: TRY003
 
 		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
 
@@ -459,8 +459,8 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 				return (False, "Backend not initialized")
 			if not self.client or not self.client.is_ready():
 				return (False, "Weaviate server not ready")
-			return (True, "Healthy")
-		except Exception as exc:
+			return (True, "Healthy")  # noqa: TRY300
+		except Exception as exc:  # noqa: BLE001
 			return (False, str(exc))
 
 	def supports_hybrid_search(self) -> bool:

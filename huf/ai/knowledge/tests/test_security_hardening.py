@@ -9,10 +9,10 @@ import frappe
 
 from huf.ai.knowledge import retriever
 from huf.ai.knowledge.api import connection, preview
-from huf.ai.knowledge.insights import overview
-from huf.ai.knowledge.ingestion import direct
 from huf.ai.knowledge.api.safe_input import MAX_QUERY_CHARS, MAX_TOP_K, run_with_deadline
 from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, mask_config, merge_placeholders
+from huf.ai.knowledge.ingestion import direct
+from huf.ai.knowledge.insights import overview
 from huf.huf.doctype.knowledge_source import knowledge_source as ks_module
 
 ON_BENCH = bool(getattr(frappe, "db", None))
@@ -194,8 +194,8 @@ class TestOnBench(unittest.TestCase):
 
 	def test_read_only_user_cannot_read_field_via_client_paths(self):
 		frappe.set_user(self.reader)
-		from frappe.desk.form.load import getdoc
 		from frappe.client import get as client_get
+		from frappe.desk.form.load import getdoc
 
 		self.assertNotIn("SUPERSECRET", json.dumps(client_get("Knowledge Source", self.name), default=str))
 		getdoc("Knowledge Source", self.name)

@@ -149,7 +149,7 @@ class TestBackendDestroy(unittest.TestCase):
 		os.makedirs(b.db_path, exist_ok=True)
 		b.collection = MagicMock()
 		b.destroy()
-		b.collection  # noqa: B018
+		b.collection
 		self.assertFalse(os.path.exists(b.db_path))
 
 	def test_chroma_drops_collection_and_dir(self):

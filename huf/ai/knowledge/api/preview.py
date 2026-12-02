@@ -7,9 +7,9 @@ Splits a staged file, pasted text or web page with the source's chunk settings
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.api.safe_input import parse_int_arg
 from huf.ai.knowledge.chunkers.sentence import chunk_text
 from huf.ai.knowledge.ingestion.ocr import apply_ocr_fallback, has_text, ocr_available
-from huf.ai.knowledge.api.safe_input import parse_int_arg
 
 MAX_PREVIEW_CHUNKS = 40
 MAX_TEXT_CHARS = 2_000_000
@@ -33,7 +33,7 @@ def count_tokens(text: str) -> int:
 		from llama_index.core.utils import get_tokenizer
 
 		return len(get_tokenizer()(text))
-	except Exception:  # noqa: BLE001 - estimate is fine for a preview label
+	except Exception:  # noqa: BLE001
 		return max(1, len(text) // 4)
 
 

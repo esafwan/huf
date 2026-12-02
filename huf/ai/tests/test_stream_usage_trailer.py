@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from huf.ai.providers.stream_usage import chunk_usage, drain_trailing_usage  # noqa: E402
+from huf.ai.providers.stream_usage import chunk_usage, drain_trailing_usage
 
 
 def _fake_stream():

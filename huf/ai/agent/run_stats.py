@@ -43,7 +43,7 @@ def resolve_cost_source(model_name, cost, provider_cost=None, _pricing_lookup=No
 			from huf.ai.cost_calculator import get_model_pricing as _pricing_lookup
 		if model_name and _pricing_lookup(model_name) is not None:
 			return "custom"
-	except Exception:  # noqa: BLE001
+	except Exception:  # noqa: S110, BLE001
 		pass
 	return "litellm" if cost else "unknown"
 

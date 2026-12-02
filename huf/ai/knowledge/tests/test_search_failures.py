@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai.knowledge import retriever
-from huf.ai.knowledge.ranking import search_health
 from huf.ai.knowledge.insights import playground
+from huf.ai.knowledge.ranking import search_health
 from huf.huf.doctype.knowledge_source import knowledge_source as ks
 
 
@@ -31,7 +31,7 @@ class _Down:
 		pass
 
 	def search(self, *_a, **_k):
-		raise ConnectionError("Connection refused to 10.0.0.1:8080")
+		raise ConnectionError("Connection refused to 10.0.0.1:8080")  # noqa: TRY003
 
 
 class _Up(_Down):

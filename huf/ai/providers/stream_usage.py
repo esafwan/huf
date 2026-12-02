@@ -30,6 +30,6 @@ def drain_trailing_usage(stream, current=None, limit: int = MAX_TRAILER_CHUNKS):
 				usage = found
 			if n + 1 >= limit:
 				break
-	except Exception:  # noqa: BLE001
+	except Exception:  # noqa: S110, BLE001
 		pass
 	return usage

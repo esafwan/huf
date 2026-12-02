@@ -21,13 +21,13 @@ def record_response(response: Any, model: str) -> None:
 
 			p, c = litellm.cost_per_token(model=model, prompt_tokens=tokens, completion_tokens=0)
 			cost = float(p or 0) + float(c or 0)
-		except Exception:
+		except Exception:  # noqa: S110, BLE001
 			pass  # no price data: tokens are still useful
 		acc = getattr(frappe.local, "huf_embed_usage", None) or {"tokens": 0, "cost": 0.0}
 		acc["tokens"] += tokens
 		acc["cost"] += cost
 		frappe.local.huf_embed_usage = acc
-	except Exception:
+	except Exception:  # noqa: S110, BLE001
 		pass
 
 

@@ -5,8 +5,8 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from huf.ai.agent.run_stats import reconcile_stats  # noqa: E402
-from huf.ai.run_budget import RunBudget  # noqa: E402
+from huf.ai.agent.run_stats import reconcile_stats
+from huf.ai.run_budget import RunBudget
 
 
 class TestStats(unittest.TestCase):

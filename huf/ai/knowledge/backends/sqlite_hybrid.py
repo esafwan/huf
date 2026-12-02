@@ -2,6 +2,7 @@
 
 import json
 import os
+
 try:
     import pysqlite3 as sqlite3
 except ImportError:
@@ -101,7 +102,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		self.dimension = 1536
 		self._config = {}
 
-	def initialize(self, knowledge_source: str, config: Dict[str, Any]) -> None:
+	def initialize(self, knowledge_source: str, config: dict[str, Any]) -> None:
 		self.knowledge_source = knowledge_source
 		self._config = config
 		self.dimension = int(config.get("vector_dimension") or 1536)
@@ -170,7 +171,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		except Exception as exc:
 			frappe.throw(_("Failed to load sqlite-vec extension: {0}").format(exc))
 
-	def add_chunks(self, chunks: List[Dict[str, Any]]) -> int:
+	def add_chunks(self, chunks: list[dict[str, Any]]) -> int:
 		if not chunks:
 			return 0
 
@@ -250,12 +251,13 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		self,
 		query: str,
 		top_k: int = 5,
-		filters: Optional[Dict[str, Any]] = None,
-	) -> List[ChunkResult]:
+		filters: dict[str, Any] | None = None,
+	) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
 		from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
+
 		from . import validate_filter_key
 
 		embed_config = resolve_embedding_config(self.knowledge_source)
@@ -269,7 +271,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		safe_fts_query = self._escape_fts_query(query)
 
 		filter_clauses = []
-		filter_values: List[Any] = []
+		filter_values: list[Any] = []
 
 		if filters:
 			top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
@@ -310,7 +312,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 					LIMIT 100
 				)
 			"""
-			params: List[Any] = (
+			params: list[Any] = (
 				[json.dumps(query_embedding)]
 				+ filter_values
 				+ [safe_fts_query]
@@ -424,7 +426,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		remove_sqlite_files(self.db_path)
 
 
-	def get_stats(self) -> Dict[str, Any]:
+	def get_stats(self) -> dict[str, Any]:
 		stats = {
 			"chunk_count": 0,
 			"input_count": 0,

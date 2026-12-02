@@ -20,7 +20,7 @@ def _call(values, roles=("Guest",), resolved=("93.184.216.34",), conf=None):
 
 
 class TestAllowlistMessage(unittest.TestCase):
-	PRIVATE = {"knowledge_type": "pgvector", "pgvector_host": "10.0.0.5"}
+	PRIVATE = {"knowledge_type": "pgvector", "pgvector_host": "10.0.0.5"}  # noqa: RUF012
 
 	def test_system_manager_sees_key_and_command(self):
 		out, gb = _call(self.PRIVATE, roles=("System Manager",), resolved=("10.0.0.5",))

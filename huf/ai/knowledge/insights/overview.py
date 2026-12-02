@@ -16,10 +16,10 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
+from huf.ai.knowledge.api.safe_input import parse_list_arg
 from huf.ai.knowledge.insights.retrieval_log import group_key
 from huf.ai.knowledge.library.reasons import friendly_reason
 from huf.ai.knowledge.ranking.score_scale import miss_below
-from huf.ai.knowledge.api.safe_input import parse_list_arg
 
 LOW_SCORE = 0.5
 MAX_LOG_ROWS = 50000

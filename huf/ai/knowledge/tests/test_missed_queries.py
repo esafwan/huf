@@ -16,8 +16,8 @@ def test_punctuation_and_case_variants_group_and_list_sources():
 		_row("refund timing.", "C", 0, None),
 	]
 	out = overview.top_missed(rows, {"A": "faiss", "B": "chroma", "C": "sqlite_fts"})
-	assert len(out) == 1 and out[0]["count"] == 3
-	assert out[0]["sources"] == ["A", "B", "C"] and out[0]["top_score"] is None
+	assert len(out) == 1 and out[0]["count"] == 3  # noqa: S101
+	assert out[0]["sources"] == ["A", "B", "C"] and out[0]["top_score"] is None  # noqa: S101
 
 
 def test_miss_uses_each_backends_own_floor():
@@ -29,15 +29,15 @@ def test_miss_uses_each_backends_own_floor():
 		_row("q4", "K", 2, 1.2),  # bm25, not a miss
 	]
 	out = overview.top_missed(rows, types)
-	assert [m["query"] for m in out] == ["q1"] and out[0]["kind"] == "low_score"
+	assert [m["query"] for m in out] == ["q1"] and out[0]["kind"] == "low_score"  # noqa: S101
 
 
 def test_single_source_keeps_score_and_mixed_drops_it():
 	types = {"F": "faiss", "C": "chroma"}
 	one = overview.top_missed([_row("x", "F", 2, 0.3)], types)
-	assert one[0]["top_score"] == 0.3 and one[0]["sources"] == ["F"]
+	assert one[0]["top_score"] == 0.3 and one[0]["sources"] == ["F"]  # noqa: S101
 	mixed = overview.top_missed([_row("x", "F", 2, 0.3), _row("x", "C", 2, 0.2)], types)
-	assert mixed[0]["top_score"] is None and mixed[0]["sources"] == ["C", "F"]
+	assert mixed[0]["top_score"] is None and mixed[0]["sources"] == ["C", "F"]  # noqa: S101
 
 
 def test_playground_per_source_carries_contract_fields():
@@ -52,7 +52,7 @@ def test_playground_per_source_carries_contract_fields():
 	), patch.object(playground, "get_search_diagnostics", return_value=[]):
 		out = playground.playground_search("F", "q")
 	by = {i["source"]: i for i in out["stats"]["per_source"]}
-	assert by["F"]["score_kind"] == "distance_inverse" and by["F"]["suggested_min_score"] == 0.55
-	assert by["H"]["score_kind"] == "rank_fusion" and by["H"]["suggested_min_score"] is None
-	assert by["K"]["score_kind"] == "bm25" and by["K"]["supported_modes"] == ["keyword"]
-	assert by["C"]["score_kind"] == "cosine" and by["C"]["suggested_min_score"] == 0.45
+	assert by["F"]["score_kind"] == "distance_inverse" and by["F"]["suggested_min_score"] == 0.55  # noqa: S101
+	assert by["H"]["score_kind"] == "rank_fusion" and by["H"]["suggested_min_score"] is None  # noqa: S101
+	assert by["K"]["score_kind"] == "bm25" and by["K"]["supported_modes"] == ["keyword"]  # noqa: S101
+	assert by["C"]["score_kind"] == "cosine" and by["C"]["suggested_min_score"] == 0.45  # noqa: S101

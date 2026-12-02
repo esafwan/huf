@@ -36,7 +36,7 @@ class TestMandatoryContext(unittest.TestCase):
 
 	def test_failing_source_is_still_skipped_with_a_note(self):
 		def boom(**kw):
-			raise RuntimeError("backend down")
+			raise RuntimeError("backend down")  # noqa: TRY003
 
 		with patch.object(context_builder.frappe, "log_error"):
 			out = self._build(boom)

@@ -21,7 +21,7 @@ def snapshot_teardown(source) -> dict:
 		from ..indexer import _build_backend_config
 
 		config = _build_backend_config(source)
-	except Exception as exc:
+	except Exception as exc:  # noqa: BLE001
 		frappe.logger("huf").warning(f"Teardown config for {source.name} unavailable: {exc!s}")
 	return {"name": source.name, "knowledge_type": source.knowledge_type, "config": config}
 
@@ -43,7 +43,7 @@ def _log_failure(name: str, stage: str, exc: Exception) -> None:
 			title=f"Knowledge Source teardown ({stage}) failed: {name}"[:140],
 			message=f"{type(exc).__name__}: {exc!s}",
 		)
-	except Exception:
+	except Exception:  # noqa: S110, BLE001
 		pass
 
 
@@ -51,7 +51,7 @@ def run_teardown(snapshot: dict) -> list[str]:
 	"""Remove the index everywhere; log and continue on failure. Returns failure notes."""
 	name = snapshot["name"]
 	failures: list[str] = []
-	log = frappe.logger("huf")
+	log = frappe.logger("huf")  # noqa: F841
 
 	# 1. Ask the backend (covers external stores: collection / namespace / table rows).
 	if snapshot.get("config") is not None and snapshot.get("knowledge_type"):
@@ -61,7 +61,7 @@ def run_teardown(snapshot: dict) -> list[str]:
 			backend = get_backend(snapshot["knowledge_type"])()
 			backend.initialize(name, snapshot["config"])
 			backend.destroy()
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			failures.append(f"backend: {exc!s}")
 			_log_failure(name, "backend", exc)
 
@@ -71,7 +71,7 @@ def run_teardown(snapshot: dict) -> list[str]:
 		remove_sqlite_files(os.path.join(base, f"{frappe.scrub(name)}.sqlite3"))
 		for path in _local_paths(name):
 			remove_path(path)
-	except Exception as exc:
+	except Exception as exc:  # noqa: BLE001
 		failures.append(f"files: {exc!s}")
 		_log_failure(name, "files", exc)
 	return failures
@@ -91,7 +91,7 @@ def delete_index_file(source) -> None:
 		file_doc = frappe.get_doc("File", {"file_url": source.sqlite_file})
 		# System cleanup after the delete is certain; permission was verified by the controller lifecycle.
 		file_doc.delete(ignore_permissions=True)
-	except Exception:
+	except Exception:  # noqa: S110, BLE001
 		pass
 
 

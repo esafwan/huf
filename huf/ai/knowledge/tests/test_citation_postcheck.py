@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..")))
 
-from huf.ai.knowledge.citations.postcheck import normalize_answer  # noqa: E402
+from huf.ai.knowledge.citations.postcheck import normalize_answer
 
 
 def _cits(titles):

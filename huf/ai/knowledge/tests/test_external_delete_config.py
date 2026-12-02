@@ -9,7 +9,7 @@ from huf.ai.knowledge.api import inputs
 
 
 class _Backend:
-	seen = []
+	seen = []  # noqa: RUF012
 
 	def initialize(self, name, config):
 		_Backend.seen.append((name, config))

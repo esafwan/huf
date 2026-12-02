@@ -2,16 +2,17 @@
 
 import time
 from typing import Any, Dict, List, Optional, Union
+
 import frappe
 from frappe import _
 
 from huf.ai.api_support import require_permission
 
-from .backends import get_backend, ChunkResult
-from .ranking.score_merge import merge_rank
+from .backends import ChunkResult, get_backend
 from .indexer import _build_backend_config
-from .ranking import search_health
 from .insights.retrieval_log import resolve_mode, write_log
+from .ranking import search_health
+from .ranking.score_merge import merge_rank
 
 
 def _chunk_ref(result) -> str | None:
@@ -26,7 +27,7 @@ def _chunk_ref(result) -> str | None:
 	return None
 
 
-def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str, Any]]:
+def get_search_diagnostics(source_names: list[str], errored=()) -> list[dict[str, Any]]:
 	"""
 	Return diagnostic info for why sources were skipped during search.
 	Used when search returns empty to provide actionable feedback.
@@ -70,7 +71,7 @@ def _per_source(value, source_name):
 	return value.get(source_name) if isinstance(value, dict) else value
 
 
-def _input_labels(source_name: str) -> Dict[str, str]:
+def _input_labels(source_name: str) -> dict[str, str]:
 	"""Knowledge Input id -> searchable label (title and file name) for one source."""
 	rows = frappe.get_all(
 		"Knowledge Input", filters={"knowledge_source": source_name}, fields=["name", "title", "file_name"], limit_page_length=0
@@ -78,7 +79,7 @@ def _input_labels(source_name: str) -> Dict[str, str]:
 	return {r["name"]: f"{r.get('title') or ''} {r.get('file_name') or ''}" for r in rows}
 
 
-def _matches_document_filter(result, document_filter: str, labels: Dict[str, str]) -> bool:
+def _matches_document_filter(result, document_filter: str, labels: dict[str, str]) -> bool:
 	"""Case-insensitive "name contains" over the chunk title, its input's title/file name and its source title."""
 	needle = document_filter.strip().lower()
 	meta = result.metadata or {}
@@ -88,14 +89,14 @@ def _matches_document_filter(result, document_filter: str, labels: Dict[str, str
 
 def run_search(
 	query: str,
-	sources: List[str],
+	sources: list[str],
 	top_k: int = 5,
-	filters: Optional[Dict[str, Any]] = None,
+	filters: dict[str, Any] | None = None,
 	ignore_permissions: bool = False,
 	min_score=None,
 	mode=None,
-	document_filter: Optional[str] = None,
-) -> Dict[str, Any]:
+	document_filter: str | None = None,
+) -> dict[str, Any]:
 	"""Search sources and report what was kept and dropped.
 
 	The single code path behind the agent tool (via ``knowledge_search``) and the
@@ -221,7 +222,7 @@ def knowledge_search(
 	query: str,
 	knowledge_source: str | None = None,
 	knowledge_sources: list[str] | str | None = None,
-	top_k: int = 5,
+	top_k=5,  # untyped on purpose: parse_int_arg answers a bad value with a ValidationError, not Frappe's type error
 	filters: dict[str, Any] | str | None = None,
 	min_score=None,
 	mode=None,
@@ -231,7 +232,13 @@ def knowledge_search(
 	Always runs with the caller's permissions and always logs without an agent:
 	a client cannot pick the logged agent, skip permissions or skip logging.
 	"""
-	from huf.ai.knowledge.api.safe_input import MAX_TOP_K, cap_query, check_filters, parse_int_arg, parse_list_arg
+	from huf.ai.knowledge.api.safe_input import (
+		MAX_TOP_K,
+		cap_query,
+		check_filters,
+		parse_int_arg,
+		parse_list_arg,
+	)
 
 	query = cap_query(query)
 	top_k = parse_int_arg(top_k, "top_k", 5, 1, MAX_TOP_K)
@@ -291,7 +298,7 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	Returns list of knowledge source configurations with mode='Mandatory'.
 	"""
 	agent = frappe.get_doc("Agent", agent_name)
-	
+
 	mandatory_sources = []
 	for ak in agent.get("agent_knowledge", []):
 		if ak.mode == "Mandatory" and ak.get("enabled", 1):
@@ -301,10 +308,10 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 				"max_chunks": ak.max_chunks or 5,
 				"token_budget": ak.token_budget or 2000,
 			})
-	
+
 	# Sort by priority (higher first)
 	mandatory_sources.sort(key=lambda x: x["priority"], reverse=True)
-	
+
 	return mandatory_sources
 
 
@@ -315,7 +322,7 @@ def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	Returns list of knowledge source configurations with mode='Optional'.
 	"""
 	agent = frappe.get_doc("Agent", agent_name)
-	
+
 	optional_sources = []
 	for ak in agent.get("agent_knowledge", []):
 		if ak.mode == "Optional" and ak.get("enabled", 1):
@@ -325,5 +332,5 @@ def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 				"max_chunks": ak.max_chunks or 5,
 				"token_budget": ak.token_budget or 2000,
 			})
-	
+
 	return optional_sources

@@ -126,7 +126,7 @@ def mark_run_citations(run_name, answer):
 		frappe.db.set_value(
 			"Agent Run", run_name, "knowledge_citations", json.dumps(citations), update_modified=False
 		)
-		return result
+		return result  # noqa: TRY300
 	except Exception:  # noqa: BLE001
 		frappe.log_error(title="Knowledge citation post-check failed", message=frappe.get_traceback())
 		return None

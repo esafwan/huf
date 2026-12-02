@@ -8,10 +8,10 @@ import frappe
 from frappe import _
 from frappe.utils import strip_html
 
+from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
 from huf.ai.knowledge.library.reasons import friendly_reason
-from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 
 PROBE_SOURCE = "connectiontest"
 GENERIC = "Could not connect. Check the connection details and try again."
@@ -37,7 +37,7 @@ def _blocked_message() -> str:
 	"""Generic text for everyone; System Managers also get the exact setting and command."""
 	try:
 		is_admin = "System Manager" in frappe.get_roles()
-	except Exception:  # noqa: BLE001 - no session: stay generic
+	except Exception:  # noqa: BLE001
 		is_admin = False
 	if not is_admin:
 		return BLOCKED
@@ -191,7 +191,7 @@ def test_connection(values) -> dict:
 		# frappe.throw text is written for people (e.g. "Pinecone API key is required"), so it is safe to show.
 		frappe.clear_messages()
 		ok, message = False, strip_html(str(exc))[:200] or GENERIC
-	except Exception as exc:  # noqa: BLE001 - surfaced as a friendly sentence
+	except Exception as exc:  # noqa: BLE001
 		frappe.clear_messages()
 		ok, message = False, _plain(str(exc))
 	return {"ok": bool(ok), "ms": int((time.monotonic() - started) * 1000), "message": message}

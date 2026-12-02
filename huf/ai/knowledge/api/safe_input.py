@@ -82,6 +82,6 @@ def run_with_deadline(fn, seconds: int = PROBE_TIMEOUT_SECONDS):
 	try:
 		return pool.submit(ctx.run, fn).result(timeout=seconds)
 	except FutureTimeout:
-		raise TimeoutError("connection timed out") from None
+		raise TimeoutError("connection timed out") from None  # noqa: TRY003
 	finally:
 		pool.shutdown(wait=False)

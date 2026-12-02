@@ -76,7 +76,7 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def _check_dependencies(self) -> None:
 		if not LLAMAINDEX_AVAILABLE or not CHROMA_DEPS_AVAILABLE:
-			raise ImportError(
+			raise ImportError(  # noqa: TRY003
 				"llama-index-vector-stores-chroma and chromadb not installed. "
 				"Install with: pip install llama-index-vector-stores-chroma chromadb"
 			)
@@ -130,7 +130,7 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized or not self.collection:
-			raise RuntimeError("Backend not initialized. Call initialize() first.")
+			raise RuntimeError("Backend not initialized. Call initialize() first.")  # noqa: TRY003
 
 		try:
 			results = self.collection.get(where={"input_id": input_id}, include=[])
@@ -150,7 +150,7 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 		if self.client is not None and self.collection is not None:
 			try:
 				self.client.delete_collection(self.collection.name)
-			except Exception as exc:
+			except Exception as exc:  # noqa: BLE001
 				frappe.logger().warning(f"Chroma delete_collection error for {self.knowledge_source}: {exc!s}")
 		remove_path(self.config.get("persist_directory"))
 		self.collection = None
@@ -176,11 +176,11 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def clear(self) -> None:
 		if not self._initialized or not self.collection:
-			raise RuntimeError("Backend not initialized. Call initialize() first.")
+			raise RuntimeError("Backend not initialized. Call initialize() first.")  # noqa: TRY003
 
 		try:
 			self.collection.delete(where={})
-		except Exception:
+		except Exception:  # noqa: BLE001
 			try:
 				results = self.collection.get(include=[])
 				ids = results.get("ids", [])
@@ -209,7 +209,7 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 		if self.collection:
 			try:
 				stats["chunk_count"] = self.collection.count()
-			except Exception as exc:
+			except Exception as exc:  # noqa: BLE001
 				frappe.logger().warning(f"Chroma get_stats count error: {exc!s}")
 
 		return stats
@@ -221,6 +221,6 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 			if not self.client:
 				return (False, "Chroma client not available")
 			self.client.list_collections()
-			return (True, "Healthy")
-		except Exception as exc:
+			return (True, "Healthy")  # noqa: TRY300
+		except Exception as exc:  # noqa: BLE001
 			return (False, str(exc))

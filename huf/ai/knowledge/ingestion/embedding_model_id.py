@@ -26,7 +26,7 @@ def effective_embedding_model(model: str | None, provider_name: str | None, bran
 		return model
 	key = (brand or provider_name or "").lower()
 	if key in NO_EMBEDDING_BRANDS:
-		raise EmbeddingModelError(
+		raise EmbeddingModelError(  # noqa: TRY003
 			"Anthropic has no embedding models. Pick an embedding model from another AI provider."
 		)
 	if _is_openrouter(provider_name, brand):
