@@ -21,6 +21,7 @@ from huf.ai.knowledge.backends.sqlite_fts import SQLiteFTSBackend
 from huf.ai.knowledge.backends.sqlite_hybrid import SQLiteHybridBackend
 from huf.ai.knowledge.backends.sqlite_vec_backend import SQLiteVecBackend
 from huf.ai.knowledge.backends.zvec_backend import ZvecBackend
+from huf.ai.knowledge.tests.committed_db import delete_committed
 from huf.ai.knowledge.ingestion import teardown
 
 
@@ -117,10 +118,12 @@ class TestDeleteSafety(unittest.TestCase):
 		finally:
 			for p in (os.path.join(_kdir(), f"{safe}.sqlite3"), os.path.join(_kdir(), f"{safe}_faiss")):
 				storage_cleanup.remove_path(p)
-			frappe.db.delete("Knowledge Input", {"knowledge_source": new})
-			frappe.db.delete("Knowledge Ingestion", {"knowledge_source": new})
-			frappe.db.delete("Knowledge Source", {"name": new})
-			frappe.db.commit()
+			for dt, flt in (
+				("Knowledge Input", {"knowledge_source": new}),
+				("Knowledge Ingestion", {"knowledge_source": new}),
+				("Knowledge Source", {"name": new}),
+			):
+				delete_committed(dt, flt)
 
 
 class TestBackendDestroy(unittest.TestCase):
@@ -178,6 +181,7 @@ class TestBackendDestroy(unittest.TestCase):
 		from huf.ai.knowledge.backends.pinecone_backend import PineconeBackend
 
 		b = PineconeBackend()
+		b.vector_store = MagicMock()  # destroy() returns early on a backend that never initialised
 		with patch.object(PineconeBackend, "clear") as clear:
 			b.destroy()
 		clear.assert_called_once()
