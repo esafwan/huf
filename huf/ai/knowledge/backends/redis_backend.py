@@ -242,6 +242,7 @@ class RedisBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		records = []
@@ -297,6 +298,7 @@ class RedisBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		vector_query = VectorQuery(

@@ -182,6 +182,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		with self._get_connection() as conn:
@@ -266,6 +267,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		safe_fts_query = self._escape_fts_query(query)
@@ -411,6 +413,12 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			conn.execute("DELETE FROM chunks_vec")
 			conn.execute("DELETE FROM chunks")
 			conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
+
+	def destroy(self) -> None:
+		"""Delete the SQLite file(s) including WAL/SHM side files."""
+		from .storage_cleanup import remove_sqlite_files
+
+		remove_sqlite_files(self.db_path)
 
 	def get_stats(self) -> Dict[str, Any]:
 		stats = {

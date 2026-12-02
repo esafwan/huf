@@ -137,17 +137,21 @@ class KnowledgeSource(Document):
 		self.set_defaults()
 
 	def on_trash(self):
-		# Delete SQLite artifact file
-		if self.sqlite_file:
-			try:
-				file_doc = frappe.get_doc("File", {"file_url": self.sqlite_file})
-				# System-level cleanup during knowledge source deletion; permissions were already verified by Frappe controller lifecycle.
-				file_doc.delete(ignore_permissions=True)
-			except Exception:
-				pass
+		# Frappe runs on_trash BEFORE the link check, so stay non-destructive here:
+		# only capture what cleanup needs. A blocked delete must leave the source intact.
+		from huf.ai.knowledge.teardown import snapshot_teardown
 
-		# Delete all related inputs
-		frappe.db.delete("Knowledge Input", {"knowledge_source": self.name})
+		self.flags.teardown_snapshot = snapshot_teardown(self)
+
+	def after_delete(self):
+		# Only reached once the delete is certain (links checked, row removed).
+		from huf.ai.knowledge.teardown import delete_dependents, delete_index_file, run_teardown
+
+		delete_dependents(self.name)
+		delete_index_file(self)
+		snapshot = self.flags.get("teardown_snapshot")
+		if snapshot:
+			run_teardown(snapshot)
 
 
 @frappe.whitelist()
@@ -258,6 +262,8 @@ def _add_input_info(results, knowledge_source: str):
 @frappe.whitelist()
 def test_connection(knowledge_source: str):
 	"""Test pgvector connection and embedding config for a Knowledge Source."""
+	from huf.ai.knowledge.library.reasons import friendly_reason
+
 	doc = frappe.get_doc("Knowledge Source", knowledge_source)
 
 	results = {}
@@ -275,7 +281,7 @@ def test_connection(knowledge_source: str):
 			stats = backend.get_stats()
 			results["pgvector"] = {"status": "ok", "chunk_count": stats.get("chunk_count", 0)}
 		except Exception as e:
-			results["pgvector"] = {"status": "error", "message": str(e)[:300]}
+			results["pgvector"] = {"status": "error", "message": friendly_reason(str(e), source=True)}
 
 	# Test embedding config
 	if doc.embedding_model:
@@ -288,10 +294,11 @@ def test_connection(knowledge_source: str):
 				model=config["model"],
 				api_key=config.get("api_key"),
 				api_base=config.get("api_base"),
+				expected_dimension=config.get("dimension"),
 			)
 			results["embedding"] = {"status": "ok", "dimension": len(embedding)}
 		except Exception as e:
-			results["embedding"] = {"status": "error", "message": str(e)[:300]}
+			results["embedding"] = {"status": "error", "message": friendly_reason(str(e), source=True)}
 
 	all_ok = all(v["status"] == "ok" for v in results.values())
 	return {

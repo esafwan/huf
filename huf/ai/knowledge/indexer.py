@@ -12,7 +12,9 @@ from .chunkers.sentence import chunk_text
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
+from .embedding import pop_usage
 from .extractors import ExtractedText, TextExtractor
+from .usage import record_embedding_usage
 
 
 def _build_backend_config(source) -> dict:
@@ -139,6 +141,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 				)
 
 			# Initialize backend and add chunks
+			pop_usage()  # drop leftovers so only this input's embeddings are billed to the source
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
 			backend.initialize(source.name, _build_backend_config(source))
@@ -148,6 +151,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 			# Add new chunks
 			chunks_added = backend.add_chunks(chunk_data)
+			embed_usage = pop_usage()
 
 			# Update input status
 			doc.status = "Indexed"
@@ -169,6 +173,8 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 				recompute_source_status(source.name)
 
+			# After source.save(): the SQL increment must not be overwritten by a stale in-memory doc.
+			record_embedding_usage(source.name, embed_usage)
 			frappe.db.commit()
 
 			return {

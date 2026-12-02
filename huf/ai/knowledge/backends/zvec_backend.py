@@ -268,6 +268,7 @@ class ZvecBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		docs = []
@@ -353,6 +354,7 @@ class ZvecBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		vector_query = zvec.Query(
@@ -438,6 +440,19 @@ class ZvecBackend(KnowledgeBackend):
 
 		self.collection.destroy()
 		self.collection = zvec.create_and_open(path=self.db_path, schema=self._build_schema())
+
+	def destroy(self) -> None:
+		"""Destroy the collection and remove its directory."""
+		from .storage_cleanup import remove_path
+
+		if self.collection:
+			try:
+				self.collection.destroy()
+			except Exception as exc:
+				frappe.logger().warning(f"zvec destroy error for {self.knowledge_source}: {exc!s}")
+		remove_path(self.db_path)
+		self.collection = None
+		self._initialized = False
 
 	def get_stats(self) -> dict[str, Any]:
 		stats = {

@@ -9,6 +9,56 @@ from typing import Any
 
 import frappe
 
+
+
+class EmbeddingDimensionError(ValueError):
+	"""The model returned vectors of a different size than the source is configured for."""
+
+
+def check_dimension(vectors: list[list[float]], expected: int | None) -> None:
+	"""Raise one plain, backend-independent error when a vector has the wrong size."""
+	if not expected or not vectors:
+		return
+	actual = len(vectors[0])
+	if actual != int(expected):
+		raise EmbeddingDimensionError(
+			f"The embedding size ({actual}) does not match this source ({int(expected)}). "
+			"Change the dimension in Settings and rebuild."
+		)
+
+
+def _record_usage(response: Any, model: str) -> None:
+	"""Accumulate embedding tokens (and list-price cost when known) for the current job."""
+	try:
+		usage = getattr(response, "usage", None)
+		tokens = int(getattr(usage, "total_tokens", 0) or getattr(usage, "prompt_tokens", 0) or 0)
+		if not tokens:
+			return
+		cost = 0.0
+		try:
+			import litellm
+
+			prompt_cost, completion_cost = litellm.cost_per_token(
+				model=model, prompt_tokens=tokens, completion_tokens=0
+			)
+			cost = float(prompt_cost or 0) + float(completion_cost or 0)
+		except Exception:
+			pass  # no price data for this model: tokens are still useful
+		acc = getattr(frappe.local, "huf_embed_usage", None) or {"tokens": 0, "cost": 0.0}
+		acc["tokens"] += tokens
+		acc["cost"] += cost
+		frappe.local.huf_embed_usage = acc
+	except Exception:
+		pass
+
+
+def pop_usage() -> dict[str, float]:
+	"""Return and reset the usage accumulated since the last call."""
+	acc = getattr(frappe.local, "huf_embed_usage", None) or {"tokens": 0, "cost": 0.0}
+	frappe.local.huf_embed_usage = {"tokens": 0, "cost": 0.0}
+	return acc
+
+
 # Maximum texts per batch request (most APIs cap at 2048, we use conservative default)
 DEFAULT_BATCH_SIZE = 100
 
@@ -18,6 +68,7 @@ def get_embedding(
 	model: str,
 	api_key: str | None = None,
 	api_base: str | None = None,
+	expected_dimension: int | None = None,
 ) -> list[float]:
 	"""
 	Get embedding vector for a single text string.
@@ -46,7 +97,10 @@ def get_embedding(
 	kwargs["request_timeout"] = timeout
 
 	response = litellm.embedding(**kwargs)
-	return response.data[0]["embedding"]
+	_record_usage(response, model)
+	vector = response.data[0]["embedding"]
+	check_dimension([vector], expected_dimension)
+	return vector
 
 
 def get_embeddings(
@@ -55,6 +109,7 @@ def get_embeddings(
 	api_key: str | None = None,
 	api_base: str | None = None,
 	batch_size: int = DEFAULT_BATCH_SIZE,
+	expected_dimension: int | None = None,
 ) -> list[list[float]]:
 	"""
 	Get embedding vectors for multiple texts with batched requests.
@@ -70,6 +125,7 @@ def get_embeddings(
 		model: LiteLLM model identifier.
 		api_key: Optional API key.
 		api_base: Optional API base URL.
+		expected_dimension: When set, a vector of another size raises EmbeddingDimensionError.
 		batch_size: Number of texts per API call. Default: 100.
 
 	Returns:
@@ -110,9 +166,11 @@ def get_embeddings(
 			else:
 				raise
 
+		_record_usage(response, model)
 		# Sort by index to guarantee order matches input
 		sorted_data = sorted(response.data, key=lambda x: x["index"])
 		batch_embeddings = [item["embedding"] for item in sorted_data]
+		check_dimension(batch_embeddings, expected_dimension)
 		all_embeddings.extend(batch_embeddings)
 
 	return all_embeddings
@@ -149,6 +207,14 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 		from huf.ai.providers.litellm import _resolve_api_base
 
 		api_base = _resolve_api_base(provider)
+
+		# Bare names ('gemini-embedding-001') would be routed by LiteLLM to the wrong backend
+		# (Vertex AI); derive the id from the provider brand exactly like chat does.
+		from huf.ai.knowledge.embedding_model_id import effective_embedding_model
+
+		model = effective_embedding_model(
+			model, provider.get("provider_name") or source.embedding_provider, provider.get("provider_brand")
+		)
 
 	# Fallback to site_config for Ollama
 	if not api_base:

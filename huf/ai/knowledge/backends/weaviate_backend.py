@@ -258,6 +258,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		query_kwargs: dict[str, Any] = {

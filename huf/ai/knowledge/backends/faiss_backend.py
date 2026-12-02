@@ -248,6 +248,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		documents = []
@@ -313,6 +314,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			expected_dimension=embed_config.get("dimension"),
 		)
 
 		query_obj = VectorStoreQuery(
@@ -420,6 +422,14 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 		self.vector_store = FaissVectorStore(faiss_index=self._create_faiss_index())
 		self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
 		self._persist()
+
+	def destroy(self) -> None:
+		"""Remove the whole persist directory (index and chunks.pkl sidecar with chunk text)."""
+		from .storage_cleanup import remove_path
+
+		remove_path(self.persist_dir)
+		self._chunk_store = {}
+		self._initialized = False
 
 	def get_stats(self) -> dict[str, Any]:
 		stats = {
