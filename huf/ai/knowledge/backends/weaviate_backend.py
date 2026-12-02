@@ -19,6 +19,7 @@ from frappe import _
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .scoped_destroy import weaviate_drop_class_if_empty
 
 # 0.5 scored 12/24 paraphrase top-1 on the L3b eval; 0.7 to 0.9 scored 21-22/24 (vector-only 22/24).
 DEFAULT_HYBRID_ALPHA = 0.75
@@ -446,6 +447,11 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		except Exception as exc:
 			frappe.logger().warning(f"Weaviate clear error for {self.knowledge_source}: {exc!s}")
 			raise
+
+	def destroy(self) -> None:
+		"""Remove this source's objects; delete the class only when it holds nothing else."""
+		self.clear()
+		weaviate_drop_class_if_empty(self.client, self.index_name)
 
 	def get_stats(self) -> dict[str, Any]:
 		return {
