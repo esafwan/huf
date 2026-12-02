@@ -63,3 +63,50 @@ class TestMergeDedupAndTies(unittest.TestCase):
 		b = [chunk("b", 0.2, "B", "b text")]  # poor cosine
 		out = merge_rank(a + b, ["b", "a"], score_kinds={"a": "rank_fusion", "b": "cosine"})
 		self.assertEqual(out[0]["source"], "a")
+
+
+class TestQualityAndKinds(unittest.TestCase):
+	"""Pin the tie-break scale (mutation audit mut-frontend-a)."""
+
+	def test_explicit_kinds(self):
+		from huf.ai.knowledge.ranking.score_merge import RRF_MAX, quality
+
+		self.assertAlmostEqual(quality(RRF_MAX / 2, "rank_fusion"), 0.5)
+		self.assertEqual(quality(0.5, "rank_fusion"), 1.0)  # capped
+		self.assertAlmostEqual(quality(5.0, "bm25"), 0.5)
+		self.assertAlmostEqual(quality(15.0, "bm25"), 0.75)
+		self.assertEqual(quality(5.0, "cosine"), 1.0)  # capped
+		self.assertEqual(quality(-3, "cosine"), 0.0)  # negatives clamp to zero
+		self.assertEqual(quality(-3, "bm25"), 0.0)
+
+	def test_kind_guessed_from_magnitude(self):
+		from huf.ai.knowledge.ranking.score_merge import RRF_MAX, quality
+
+		self.assertAlmostEqual(quality(8.0), 8.0 / 13.0)  # bm25
+		self.assertEqual(quality(1.0), 1.0)  # 1.0 is cosine, not bm25 (1/6)
+		self.assertAlmostEqual(quality(0.03), 0.03 / RRF_MAX)  # rank fusion
+		self.assertEqual(quality(0.05), 0.05)  # 0.05 is cosine, not rank fusion (capped 1.0)
+		self.assertEqual(quality(0.5), 0.5)
+
+	def _tied(self, **kw):
+		a = {"source": "A", "score": 0.5, "chunk_id": "a", "text": "ta", "title": "a"}
+		b = {"source": "B", "score": 0.5, "chunk_id": "b", "text": "tb", "title": "b"}
+		return merge_rank([a, b], ["B", "A"], **kw)
+
+	def test_equal_scores_without_kinds_fall_back_to_source_order(self):
+		self.assertEqual([r["source"] for r in self._tied()], ["B", "A"])
+
+	def test_score_kinds_mapping_breaks_rank_ties_by_quality(self):
+		out = self._tied(score_kinds={"A": "cosine", "B": "bm25"})  # 0.5 cosine beats 0.5 bm25 (0.09)
+		self.assertEqual([r["source"] for r in out], ["A", "B"])
+
+	def test_row_score_kind_is_used_without_a_mapping(self):
+		a = {"source": "A", "score": 0.5, "score_kind": "cosine", "text": "ta", "title": "a"}
+		b = {"source": "B", "score": 0.5, "score_kind": "bm25", "text": "tb", "title": "b"}
+		self.assertEqual([r["source"] for r in merge_rank([a, b], ["B", "A"])], ["A", "B"])
+
+	def test_mapping_wins_over_row_kind(self):
+		a = {"source": "A", "score": 0.5, "score_kind": "bm25", "text": "ta", "title": "a"}
+		b = {"source": "B", "score": 0.5, "score_kind": "bm25", "text": "tb", "title": "b"}
+		out = merge_rank([a, b], ["B", "A"], score_kinds={"A": "cosine"})
+		self.assertEqual([r["source"] for r in out], ["A", "B"])

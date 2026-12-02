@@ -26,3 +26,36 @@ describe('scoreScale', () => {
     expect(fmtThreshold(0.025)).toBe('0.025');
   });
 });
+
+describe('scoreScale mutation gaps', () => {
+  it('bm25 keeps the observed range, never below 1', () => {
+    expect(sliderScale('bm25', 8)).toEqual({ max: 8, step: 0.5, decimals: 1 });
+    expect(sliderScale('bm25', 0.3)).toEqual({ max: 1, step: 0.5, decimals: 1 });
+  });
+  it('cosine and distance_inverse are 0..1 whatever the observed top score', () => {
+    expect(sliderScale('cosine', 8)).toEqual({ max: 1, step: 0.05, decimals: 2 });
+    expect(sliderScale('distance_inverse', 8)).toEqual({ max: 1, step: 0.05, decimals: 2 });
+  });
+  it('maps the earlier backend names', () => {
+    expect(sourceMeta(run({ score_kind: 'rrf' }), 'KS').kind).toBe('rank_fusion');
+    expect(sourceMeta(run({ score_kind: 'inverse_l2' }), 'KS').kind).toBe('distance_inverse');
+    expect(sourceMeta(run({ score_kind: 'cosine' }), 'KS').kind).toBe('cosine');
+    expect(sourceMeta(run({ score_kind: 'bm25' }), 'KS').kind).toBe('bm25');
+  });
+  it('ignores non-finite thresholds and empty mode lists', () => {
+    expect(sourceMeta(run({ suggested_min_score: Infinity }), 'KS').suggestedMin).toBeNull();
+    expect(sourceMeta(run({ suggested_min_score: NaN }), 'KS').suggestedMin).toBeNull();
+    expect(sourceMeta(run({ supported_modes: [] }), 'KS').supportedModes).toBeNull();
+    expect(sourceMeta(run({ supported_modes: 'keyword' }), 'KS').supportedModes).toBeNull();
+  });
+  it('falls back to the per-source score_scales block', () => {
+    const r = { ...run({}), score_scales: { KS: { kind: 'bm25', suggested_min_score: 0.4, supported_modes: ['keyword'] } } } as unknown as PlaygroundResponse;
+    expect(sourceMeta(r, 'KS')).toEqual({ kind: 'bm25', suggestedMin: 0.4, supportedModes: ['keyword'] });
+    const alias = { ...run({}), score_scales: { KS: { suggested_min: 0.7 } } } as unknown as PlaygroundResponse;
+    expect(sourceMeta(alias, 'KS').suggestedMin).toBe(0.7);
+  });
+  it('per_source stats win over score_scales', () => {
+    const r = { ...run({ score_kind: 'cosine', suggested_min_score: 0.5, supported_modes: ['vector'] }), score_scales: { KS: { kind: 'bm25', suggested_min_score: 0.4, supported_modes: ['keyword'] } } } as unknown as PlaygroundResponse;
+    expect(sourceMeta(r, 'KS')).toEqual({ kind: 'cosine', suggestedMin: 0.5, supportedModes: ['vector'] });
+  });
+});
