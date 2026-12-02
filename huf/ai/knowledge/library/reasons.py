@@ -2,6 +2,8 @@
 
 import re
 
+from huf.ai.knowledge.library.external_errors import DB_REASONS, database_reason, looks_like_postgres
+
 # (pattern, reason) checked in order against the lower-cased raw message.
 MODEL_NOT_FOUND = "That embedding model was not found for this provider."
 DIMENSION_MISMATCH = "The embedding size does not match this source. Change the dimension in Settings and rebuild."
@@ -42,7 +44,7 @@ SEARCH_NOT_FOUND = "The search index was not found. Rebuild the search index."
 SEARCH_UNREACHABLE = "The search store is not reachable right now."
 SEARCH_BUSY = "The search store is busy. Try again in a moment."
 SEARCH_FAILED = "This source could not be searched right now. Try again in a moment."
-SEARCH_REASONS = frozenset({SEARCH_AUTH, SEARCH_NOT_FOUND, SEARCH_UNREACHABLE, SEARCH_BUSY, SEARCH_FAILED, DIMENSION_MISMATCH})
+SEARCH_REASONS = DB_REASONS | frozenset({SEARCH_AUTH, SEARCH_NOT_FOUND, SEARCH_UNREACHABLE, SEARCH_BUSY, SEARCH_FAILED, DIMENSION_MISMATCH})
 
 # (pattern, reason) for a failed search, checked in order. Never echo the raw text.
 _SEARCH_PATTERNS: list[tuple[str, str]] = [
@@ -69,6 +71,8 @@ def search_reason(exc: BaseException | str) -> str:
 	sizes = _SIZES.search(low)
 	if sizes:
 		return friendly_reason(low)
+	if looks_like_postgres(low) and (db := database_reason(text)):
+		return db
 	for pattern, reason in _SEARCH_PATTERNS:
 		if re.search(pattern, low):
 			return reason
