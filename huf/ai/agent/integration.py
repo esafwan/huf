@@ -11,8 +11,7 @@ from litellm import token_counter
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
-from huf.ai.cost_source import resolve_cost_source
-from huf.ai.agent.run_stats import live_run_stats
+from huf.ai.agent.run_stats import live_run_stats, mark_citations, resolve_cost_source
 from huf.ai import run_delivery
 from huf.ai.tools.functions import (
 	create_document,
@@ -2713,8 +2712,7 @@ def _execute_agent_run(
             },
         )
         safe_commit()
-        from huf.ai.knowledge.citations.postcheck import mark_run_citations
-        mark_run_citations(run_doc.name, final_output)
+        mark_citations(run_doc.name, final_output)
         transaction_checkpoint(reason="agent_streaming_progress")
 
         # Handle Sub-Agent Success Lifecycle Hook
@@ -3907,7 +3905,6 @@ async def _run_agent_stream_impl(
 
         # Update agent stats
         total_runs, last_run_time = live_run_stats(agent_name)
-
         frappe.db.set_value("Agent", agent_name, {
             "total_run": total_runs,
             "last_run": last_run_time
@@ -4414,8 +4411,7 @@ async def _run_agent_stream_impl(
                         run_doc.name, "Success", **{k: v for k, v in stream_run_update.items() if k != "status"}
                     )
                     safe_commit()
-                    from huf.ai.knowledge.citations.postcheck import mark_run_citations
-                    mark_run_citations(run_doc.name, full_response)
+                    mark_citations(run_doc.name, full_response)
                     if not _finalized_here:
                         # A sweep/cancel already finalized this run: no success `done`, no post-run side effects.
                         yield {
