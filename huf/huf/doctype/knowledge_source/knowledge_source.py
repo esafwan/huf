@@ -199,6 +199,14 @@ def rebuild_index(knowledge_source: str):
 	return {"status": "queued", "message": _("Index rebuild has been queued")}
 
 
+def _empty_detailed() -> dict:
+	"""Detailed payload for a blank query, with the same keys the playground reads from a real run."""
+	from huf.ai.knowledge.insights.retrieval_log import NOT_AVAILABLE
+
+	stats = {"latency_ms": 0, "per_source": [], "dropped_by_min_score": 0, "dropped_by_filter": 0, "skip_labels": {}, "not_available": NOT_AVAILABLE}
+	return {"results": [], "excluded": [], "errors": [], "diagnostics": [], "stats": stats, "modes": {}, "token_preview": None}
+
+
 @frappe.whitelist()
 def test_search(
 	knowledge_source: str,
@@ -221,7 +229,7 @@ def test_search(
 
 	require_permission(frappe.has_permission("Knowledge Source", "read", knowledge_source), "Not permitted to read this Knowledge Source")
 	if not query or not query.strip():
-		return {"results": [], "excluded": [], "diagnostics": [], "stats": {}, "modes": {}, "token_preview": None} if int(detailed) else []
+		return _empty_detailed() if int(detailed) else []
 	out = playground_search(
 		knowledge_source, query, top_k=top_k, mode=mode, min_score=min_score, filters=filters,
 		sources=sources, document_filter=document_filter,
