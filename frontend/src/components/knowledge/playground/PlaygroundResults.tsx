@@ -35,7 +35,7 @@ function ChunkRow({
       </svg>
       <p className="line-clamp-2 text-micro text-steel">{chunk.text}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {chunk.also_in && chunk.also_in.length > 0 && <span className="rounded-md bg-paper-deep px-1.5 py-0.5 font-mono text-meta text-steel" data-testid="also-in">also in: {chunk.also_in.join(', ')}</span>}
+        {chunk.also_in && chunk.also_in.length > 0 && <span className="rounded-md bg-paper-deep px-1.5 py-0.5 font-mono text-meta text-steel" data-testid="also-in">Also in: {chunk.also_in.join(', ')}</span>}
         {section && <span className="rounded-md bg-paper-deep px-1.5 py-0.5 font-mono text-meta text-steel">{section}</span>}
         <span className="flex-1" />
         <Button type="button" size="sm" variant="outline" aria-pressed={mark === 'good'} onClick={() => onMark('good')} className={cn('px-2 text-micro', mark === 'good' && 'border-good bg-good-tint text-good')}>
@@ -84,7 +84,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
     <div>
       <div className="mb-2.5 flex items-center gap-2 text-micro text-steel">
         <b className="font-semibold text-ink">{label ?? 'Results'}</b>
-        <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : '· ranked by score'}</span>
+        <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : '· ranked by score'}</span>
       </div>
       {run.errors?.map((e) => (
         <p key={e.source} role="alert" className="mb-2 text-ui-text text-destructive" data-testid="search-error">
@@ -100,7 +100,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
           ))}
           {minScore != null && run.excluded.length > 0 && (
             <li className="flex items-center gap-2.5 py-1 font-mono text-meta text-destructive" data-testid="threshold-line" aria-label={`Min score ${fmtThreshold(minScore)}`}>
-              <span className="whitespace-nowrap">MIN SCORE {fmtThreshold(minScore)}</span>
+              <span className="whitespace-nowrap">Min score {fmtThreshold(minScore)}</span>
               <span className="flex-1 border-t border-dashed border-destructive/50" aria-hidden="true" />
               <span className="font-sans text-micro text-steel">
                 {run.excluded.length} below threshold, left out of agent context

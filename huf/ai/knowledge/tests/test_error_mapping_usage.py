@@ -9,7 +9,7 @@ import frappe
 from huf.ai.knowledge.ingestion import embedding_usage as eu
 from huf.ai.knowledge.library.reasons import MODEL_NOT_FOUND, friendly_reason
 
-SIZE = "The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild."
+SIZE = "The embedding model does not match this source: it gives 3072 values but the source expects 1536. Switch back to the original model, or rebuild the source in Settings."
 GEMINI_404 = (
 	"litellm.NotFoundError: GeminiException - models/does-not-exist is not found for API version v1beta, "
 	"or is not supported for embedContent."
@@ -25,14 +25,18 @@ class TestReasons(unittest.TestCase):
 	def test_sized_message_roundtrips(self):
 		self.assertEqual(friendly_reason(SIZE), SIZE)
 
+	def test_legacy_sized_message_keeps_numbers(self):
+		old = "The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild."
+		self.assertEqual(friendly_reason(old), SIZE)
+
 	def test_bare_assertion_is_dimension_not_unreadable(self):
-		self.assertIn("embedding size", friendly_reason("AssertionError"))
+		self.assertIn("embedding model", friendly_reason("AssertionError"))
 
 	def test_auth_rate_timeout_quota(self):
 		self.assertIn("API key", friendly_reason("API key not valid. Please pass a valid API key."))
 		self.assertIn("API key", friendly_reason("litellm.AuthenticationError: 401"))
-		self.assertIn("Rate limited", friendly_reason("litellm.RateLimitError: 429"))
-		self.assertIn("Rate limited", friendly_reason("RESOURCE_EXHAUSTED: quota exceeded"))
+		self.assertIn("limiting requests", friendly_reason("litellm.RateLimitError: 429"))
+		self.assertIn("limiting requests", friendly_reason("RESOURCE_EXHAUSTED: quota exceeded"))
 		self.assertIn("interrupted", friendly_reason("litellm.Timeout: Request timed out"))
 
 	def test_no_raw_text(self):

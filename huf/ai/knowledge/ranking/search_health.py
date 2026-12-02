@@ -6,8 +6,8 @@ import frappe
 
 FAIL_LIMIT = 3
 WINDOW_SECONDS = 600
-UNREACHABLE = "the search store is unreachable"
-FAILED = "the search failed"
+UNREACHABLE = "the search server could not be reached"
+FAILED = "something went wrong"
 _CONNECTION_HINTS = (
 	"connect", "refused", "unreachable", "timed out", "timeout", "name or service", "network", "max retries",
 	"unavailable", "grpc", "ssl", "reset by peer",
@@ -40,7 +40,7 @@ def record_failure(source: str) -> bool:
 	frappe.db.set_value(
 		"Knowledge Source",
 		source,
-		{"status": "Error", "error_message": "Search is failing: the search store could not be reached."},
+		{"status": "Error", "error_message": "Search is not working: the search server could not be reached. Open Settings to check its connection."},
 	)
 	frappe.cache.delete_value(_key(source))
 	frappe.db.commit()

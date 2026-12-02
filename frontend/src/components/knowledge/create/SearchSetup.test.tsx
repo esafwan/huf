@@ -84,10 +84,10 @@ describe('SearchSetup', () => {
   });
 
   it('shows a plain failure from the probe', async () => {
-    probe.mockResolvedValue({ ok: false, ms: 5, message: 'Invalid API key or credentials.' });
+    probe.mockResolvedValue({ ok: false, ms: 5, message: 'The API key was rejected. Check it in the AI provider settings.' });
     render(<Harness />);
     fireEvent.click(screen.getByTestId('search-mode-external'));
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Invalid API key or credentials.'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('The API key was rejected. Check it in the AI provider settings.'));
   });
 });

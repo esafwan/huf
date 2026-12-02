@@ -6,7 +6,7 @@ import re
 import frappe
 
 # Search modes a backend natively runs. A backend not listed here (or a mode it
-# does not run) is reported as "Not available for this backend", never faked.
+# does not run) is reported as "Not available for this source", never faked.
 BACKEND_MODES = {
 	"sqlite_fts": ["keyword"],
 	"sqlite_vec": ["vector"],
@@ -18,7 +18,7 @@ BACKEND_MODES = {
 	"pinecone": ["vector"],
 }
 MODES = ("keyword", "vector", "hybrid")
-NOT_AVAILABLE = "Not available for this backend"
+NOT_AVAILABLE = "Not available for this source"
 QUERY_TEXT_LEN = 200
 CHANNELS = ("agent", "playground")
 

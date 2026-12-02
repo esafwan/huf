@@ -68,7 +68,7 @@ def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
 		client = weaviate.connect_to_custom(**kwargs)
 		try:
 			if not client.is_ready():
-				return False, "Weaviate server not ready"
+				return False, "The server is not ready yet. Try again in a moment."
 			client.collections.list_all()
 			return True, "Healthy"
 		finally:

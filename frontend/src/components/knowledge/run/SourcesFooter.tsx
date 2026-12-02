@@ -35,7 +35,7 @@ export function SourcesFooter({ runId }: { runId: string }) {
       {citations.length > 0 && (
         <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full border-signal/30 bg-signal/5 text-xs text-signal-ink" onClick={() => setOpen(true)}>
           <BookOpen className="h-3.5 w-3.5" />
-          {citedCount > 0 ? `Sources (${citedCount})` : `Retrieved passages (${citations.length})`}
+          {citedCount > 0 ? `Sources (${citedCount})` : `Passages found (${citations.length})`}
         </Button>
       )}
       {grounded.length > 0 && (

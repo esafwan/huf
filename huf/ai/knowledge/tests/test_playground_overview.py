@@ -179,7 +179,7 @@ def test_compute_health_counts_and_problem_reasons():
 	h = overview.compute_health(sources, {"E": {"count": 2, "error": "No text"}})
 	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 2, 1, 1, 1)
 	assert [p["source"] for p in h["problems"]] == ["B", "E"]
-	assert h["problems"][0]["reason"] == "Invalid API key or credentials." and h["problems"][1]["pill"] == "Needs attention"
+	assert h["problems"][0]["reason"] == "The API key was rejected. Check it in the AI provider settings." and h["problems"][1]["pill"] == "Needs attention"
 
 
 NLTK_RAW = (

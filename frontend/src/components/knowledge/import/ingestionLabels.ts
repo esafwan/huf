@@ -37,13 +37,14 @@ const SKIP_REASON_TEXT: Record<string, string> = {
 export const MODEL_NOT_FOUND_REASON = 'That embedding model was not found for this provider.';
 const MODEL_NOT_FOUND =
   /notfounderror|model_not_found|no such model|models?\/[\w.:-]+ (is )?not found|model [^.]{0,80}(not found|does not exist|not available)|not found for api version/;
-const SIZE_MISMATCH = /embedding size \((\d+)\) does not match this source \((\d+)\)/;
+// Older stored messages: "embedding size (N) does not match this source (M)".
+const SIZE_MISMATCH = /gives (\d+) values but the source expects (\d+)|embedding size \((\d+)\) does not match this source \((\d+)\)/;
 
 const ERROR_REASONS: Array<[RegExp, string]> = [
-  [/401|unauthori[sz]ed|invalid api key|api key not valid|api_key_invalid|authentication/, 'Invalid API key or credentials.'],
+  [/401|unauthori[sz]ed|invalid api key|api key not valid|api_key_invalid|authentication/, 'The API key was rejected. Check it in the AI provider settings.'],
   [/403|forbidden|permission/, 'Access was denied. Check the credentials and permissions.'],
-  [/429|rate limit|too many requests|quota|resource.?exhausted/, 'Rate limited by the provider. Try again in a few minutes.'],
-  [/dimension|expects \d+|assertionerror|vector size/, 'The embedding size does not match this source. Change the dimension in Settings and rebuild.'],
+  [/429|rate limit|too many requests|quota|resource.?exhausted/, 'The AI provider is limiting requests. Try again in a few minutes.'],
+  [/dimension|expects \d+|assertionerror|vector size/, 'The embedding model does not match this source. Switch back to the original model, or rebuild the source in Settings.'],
   [/encrypted|password.protected/, 'This file is protected with a password.'],
   [/unsupported|not supported|unknown file/, 'This file type is not supported.'],
   [/empty|no text/, 'No readable text was found in this file.'],
@@ -54,7 +55,7 @@ export function errorReason(message?: string | null): string {
   const raw = (message || '').toLowerCase();
   const sizes = SIZE_MISMATCH.exec(raw);
   if (sizes) {
-    return `The embedding size (${sizes[1]}) does not match this source (${sizes[2]}). Change the dimension in Settings and rebuild.`;
+    return `The embedding model does not match this source: it gives ${sizes[1] ?? sizes[3]} values but the source expects ${sizes[2] ?? sizes[4]}. Switch back to the original model, or rebuild the source in Settings.`;
   }
   if (MODEL_NOT_FOUND.test(raw)) return MODEL_NOT_FOUND_REASON;
   if (raw.includes('worker died') || raw.includes('timed out') || raw.includes('timeout')) {
@@ -140,10 +141,6 @@ export function countFromStatusRows(rows: Array<{ status: string; count: number 
   return c;
 }
 
-const HEALTH_HINT_OVERRIDE: Partial<Record<HealthKey, string>> = {
-  broken: 'Search is unavailable. Open Settings or try Rebuild search index.',
-};
-
 /** Plain-language health model; the rules live in evaluateHealth (sourceHealth.ts). */
 export function computeHealth(
   source: Pick<KnowledgeSourceDoc, 'status' | 'disabled' | 'error_message'> | null,
@@ -162,7 +159,7 @@ export function computeHealth(
   const hint =
     key === 'attention'
       ? `${counts.failed} ${counts.failed === 1 ? 'document' : 'documents'} could not be read.`
-      : HEALTH_HINT_OVERRIDE[key] ?? HEALTH_HINT[key];
+      : HEALTH_HINT[key];
   return { key, label: HEALTH_LABEL[key], hint };
 }
 

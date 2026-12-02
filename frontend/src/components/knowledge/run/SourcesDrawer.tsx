@@ -53,7 +53,7 @@ export function SourcesDrawer({ open, onOpenChange, citations, activeN, response
           <Passages citations={cited} activeN={activeN} />
           {rest.length > 0 && (
             <details className="space-y-3" data-testid="also-retrieved" open={rest.some((c) => c.n === activeN)}>
-              <summary className="cursor-pointer text-ui-text font-medium text-steel">Also retrieved ({rest.length})</summary>
+              <summary className="cursor-pointer text-ui-text font-medium text-steel">Also found ({rest.length})</summary>
               <div className="mt-3"><Passages citations={rest} activeN={activeN} /></div>
             </details>
           )}
