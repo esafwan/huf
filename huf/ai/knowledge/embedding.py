@@ -18,6 +18,7 @@ def get_embedding(
 	model: str,
 	api_key: str | None = None,
 	api_base: str | None = None,
+	dimensions: int | None = None,
 ) -> list[float]:
 	"""
 	Get embedding vector for a single text string.
@@ -44,6 +45,8 @@ def get_embedding(
 		kwargs["api_base"] = api_base
 
 	kwargs["request_timeout"] = timeout
+	if dimensions:
+		kwargs["dimensions"] = int(dimensions)
 
 	response = litellm.embedding(**kwargs)
 	return response.data[0]["embedding"]
@@ -55,6 +58,7 @@ def get_embeddings(
 	api_key: str | None = None,
 	api_base: str | None = None,
 	batch_size: int = DEFAULT_BATCH_SIZE,
+	dimensions: int | None = None,
 ) -> list[list[float]]:
 	"""
 	Get embedding vectors for multiple texts with batched requests.
@@ -71,6 +75,7 @@ def get_embeddings(
 		api_key: Optional API key.
 		api_base: Optional API base URL.
 		batch_size: Number of texts per API call. Default: 100.
+		dimensions: Optional output size (None = model default); passed to LiteLLM as ``dimensions``.
 
 	Returns:
 		List of embedding vectors, one per input text (preserves order).
@@ -97,6 +102,8 @@ def get_embeddings(
 			kwargs["api_base"] = api_base
 
 		kwargs["request_timeout"] = timeout
+		if dimensions:
+			kwargs["dimensions"] = int(dimensions)
 
 		try:
 			response = litellm.embedding(**kwargs)
@@ -136,6 +143,10 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 
 	model = source.embedding_model
 	dimension = source.vector_dimension or 1536
+	# Optional chosen output size; the stored vector dimension must follow it.
+	dimensions = source.get("embedding_dimensions") or None
+	if dimensions:
+		dimension = int(dimensions)
 
 	api_key = None
 	api_base = None
@@ -157,6 +168,7 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 	return {
 		"model": model,
 		"dimension": dimension,
+		"dimensions": dimensions,
 		"api_key": api_key,
 		"api_base": api_base,
 	}
