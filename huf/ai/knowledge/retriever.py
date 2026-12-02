@@ -2,16 +2,18 @@
 
 import time
 from typing import Any, Dict, List, Optional, Union
+
 import frappe
 from frappe import _
 
 from huf.ai.api_support import require_permission
 
 from .api.safe_input import MAX_QUERY_CHARS
-from .backends import get_backend, ChunkResult
-from .ranking.score_merge import merge_rank
+from .backends import ChunkResult, get_backend
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
+from .ranking import search_health
+from .ranking.score_merge import merge_rank
 
 
 def _chunk_ref(result) -> str | None:
@@ -26,7 +28,7 @@ def _chunk_ref(result) -> str | None:
 	return None
 
 
-def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str, Any]]:
+def get_search_diagnostics(source_names: list[str], errored=()) -> list[dict[str, Any]]:
 	"""
 	Return diagnostic info for why sources were skipped during search.
 	Used when search returns empty to provide actionable feedback.
@@ -37,7 +39,10 @@ def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
 			reason = None
-			if source.status != "Ready":
+			if isinstance(errored, dict) and errored.get(source_name):
+				# This search just failed (and may have flagged the source Error): show why.
+				reason = errored[source_name]
+			elif source.status != "Ready":
 				reason = _("status is {0} (index not ready). Run 'Rebuild Index' or ensure Knowledge Inputs are processed.").format(
 					source.status
 				)
@@ -46,7 +51,7 @@ def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str
 			elif not frappe.has_permission("Knowledge Source", "read", source_name):
 				reason = _("permission denied (requires read access to Knowledge Source)")
 			elif source_name in errored:
-				reason = _("search failed for this source (see Error Log)")
+				reason = (errored.get(source_name) if isinstance(errored, dict) else None) or _("search failed for this source (see Error Log)")
 			elif (source.get("total_chunks") or 0) > 0:
 				reason = _("no passage matched this query and its filters (the index has {0} chunks)").format(
 					source.get("total_chunks")
@@ -70,7 +75,7 @@ def _per_source(value, source_name):
 	return value.get(source_name) if isinstance(value, dict) else value
 
 
-def _input_labels(source_name: str) -> Dict[str, str]:
+def _input_labels(source_name: str) -> dict[str, str]:
 	"""Knowledge Input id -> searchable label (title and file name) for one source."""
 	rows = frappe.get_all(
 		"Knowledge Input", filters={"knowledge_source": source_name}, fields=["name", "title", "file_name"], limit_page_length=0
@@ -78,7 +83,7 @@ def _input_labels(source_name: str) -> Dict[str, str]:
 	return {r["name"]: f"{r.get('title') or ''} {r.get('file_name') or ''}" for r in rows}
 
 
-def _matches_document_filter(result, document_filter: str, labels: Dict[str, str]) -> bool:
+def _matches_document_filter(result, document_filter: str, labels: dict[str, str]) -> bool:
 	"""Case-insensitive "name contains" over the chunk title, its input's title/file name and its source title."""
 	needle = document_filter.strip().lower()
 	meta = result.metadata or {}
@@ -88,14 +93,14 @@ def _matches_document_filter(result, document_filter: str, labels: Dict[str, str
 
 def run_search(
 	query: str,
-	sources: List[str],
+	sources: list[str],
 	top_k: int = 5,
-	filters: Optional[Dict[str, Any]] = None,
+	filters: dict[str, Any] | None = None,
 	ignore_permissions: bool = False,
 	min_score=None,
 	mode=None,
-	document_filter: Optional[str] = None,
-) -> Dict[str, Any]:
+	document_filter: str | None = None,
+) -> dict[str, Any]:
 	"""Search sources and report what was kept and dropped.
 
 	The single code path behind the agent tool (via ``knowledge_search``) and the
@@ -104,16 +109,18 @@ def run_search(
 	"""
 	started = time.monotonic()
 	query = (query or "")[:MAX_QUERY_CHARS]  # backstop for callers that skipped the entry-point caps
-	kept, excluded, per_source = [], [], []
+	kept, excluded, per_source, errors = [], [], [], []
 	dropped_by_filter = 0
 
 	for source_name in sources:
+		flagged = False
 		info = {"source": source_name, "hits": 0, "skipped": None, "latency_ms": 0, "mode_applied": None, "mode_note": None}
 		per_source.append(info)
 		t0 = time.monotonic()
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
-			if source.status != "Ready":
+			flagged = search_health.is_search_flagged(source)
+			if source.status != "Ready" and not flagged:
 				info["skipped"] = "not_ready"
 				continue
 			if source.disabled:
@@ -151,11 +158,18 @@ def run_search(
 					excluded.append(row)
 				else:
 					kept.append(row)
+			search_health.record_success(source_name, flagged)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
 			info["skipped"] = "missing"
-		except Exception:
+		except Exception as exc:
 			info["skipped"] = "error"
+			info["error"] = search_health.reason_for(exc)
+			errors.append({"source": source_name, "reason": info["error"]})
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
+			try:
+				search_health.record_failure(source_name, info["error"])
+			except Exception:
+				frappe.log_error(title=frappe.get_traceback(), message=f"Search health update failed for {source_name}")
 		finally:
 			info["latency_ms"] = int((time.monotonic() - t0) * 1000)
 
@@ -168,6 +182,7 @@ def run_search(
 	return {
 		"results": kept[:top_k],
 		"excluded": excluded,
+		"errors": errors,
 		"stats": {
 			"latency_ms": int((time.monotonic() - started) * 1000),
 			"per_source": per_source,
@@ -188,6 +203,7 @@ def _knowledge_search(
 	mode=None,
 	agent: str | None = None,
 	log: bool = True,
+	errors_out: list | None = None,
 	skipped_out: list | None = None,
 ) -> list[dict[str, Any]]:
 	"""Internal search used by the agent tool and adapters (trusted callers only).
@@ -212,6 +228,8 @@ def _knowledge_search(
 	)
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
+	if errors_out is not None:
+		errors_out.extend(outcome["errors"])
 	if skipped_out is not None:
 		skipped_out.extend(
 			{"source": i["source"], "why": i["skipped"]} for i in outcome["stats"]["per_source"] if i["skipped"]
@@ -302,7 +320,7 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	Returns list of knowledge source configurations with mode='Mandatory'.
 	"""
 	agent = frappe.get_doc("Agent", agent_name)
-	
+
 	mandatory_sources = []
 	for ak in agent.get("agent_knowledge", []):
 		if ak.mode == "Mandatory" and ak.get("enabled", 1):
@@ -312,10 +330,10 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 				"max_chunks": ak.max_chunks or 5,
 				"token_budget": ak.token_budget or 2000,
 			})
-	
+
 	# Sort by priority (higher first)
 	mandatory_sources.sort(key=lambda x: x["priority"], reverse=True)
-	
+
 	return mandatory_sources
 
 
@@ -326,7 +344,7 @@ def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	Returns list of knowledge source configurations with mode='Optional'.
 	"""
 	agent = frappe.get_doc("Agent", agent_name)
-	
+
 	optional_sources = []
 	for ak in agent.get("agent_knowledge", []):
 		if ak.mode == "Optional" and ak.get("enabled", 1):
@@ -336,5 +354,5 @@ def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 				"max_chunks": ak.max_chunks or 5,
 				"token_budget": ak.token_budget or 2000,
 			})
-	
+
 	return optional_sources

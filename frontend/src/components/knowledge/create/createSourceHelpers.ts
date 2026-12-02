@@ -51,6 +51,17 @@ export function dimensionForModel(model: string): number | undefined {
   return KNOWN_DIMENSIONS.find(([key]) => m.includes(key))?.[1];
 }
 
+/** Models whose APIs accept a reduced output size (mirrors the backend list). */
+export function supportsEmbeddingSize(model: string): boolean {
+  return /text-embedding-3|gemini-embedding/i.test(model);
+}
+
+export function embeddingSizeProblem(model: string, size: number | undefined | null): string | null {
+  if (!size) return null;
+  if (!supportsEmbeddingSize(model)) return `${model || 'This model'} does not support a custom embedding size. Leave it empty.`;
+  return null;
+}
+
 export const NO_PROVIDER_MESSAGE = 'Choose an AI provider for this embedding model.';
 
 /** A model without a provider is sent to the wrong service, so Smart search needs both. */
@@ -80,6 +91,7 @@ export function buildCreatePayload(v: KnowledgeSourceFormValues): Partial<Knowle
     disabled: 0,
     embedding_model: v.embedding_model || '',
     vector_dimension: v.vector_dimension ?? 1536,
+    embedding_dimensions: v.embedding_dimensions ?? 0,
     embedding_provider: v.embedding_provider || '',
     chroma_mode: v.chroma_mode,
     chroma_host: v.chroma_host || '',

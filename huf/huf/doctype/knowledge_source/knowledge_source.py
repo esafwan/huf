@@ -48,6 +48,7 @@ class KnowledgeSource(Document):
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
+		self.validate_pinecone_index_name()
 		self._warn_if_embedding_changed()
 
 	def set_defaults(self):
@@ -76,6 +77,9 @@ class KnowledgeSource(Document):
 			frappe.throw(_("Chunk overlap must be less than chunk size"))
 
 	def validate_vector_settings(self):
+		from huf.ai.knowledge.ingestion.embedding_dimensions import apply_embedding_size
+
+		apply_embedding_size(self)
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
 			if not self.embedding_model:
 				frappe.throw(_("Embedding Model is required for vector knowledge types"))
@@ -102,6 +106,22 @@ class KnowledgeSource(Document):
 		changed = self.is_new() or self.has_value_changed("embedding_model") or self.has_value_changed("embedding_provider")
 		if changed and not self.embedding_provider and needs_provider(self.embedding_model):
 			frappe.throw(_(NO_PROVIDER_MESSAGE))
+
+	def validate_pinecone_index_name(self):
+		if self.knowledge_type != "pinecone":
+			return
+		import json
+
+		from huf.ai.knowledge.backends.pinecone_backend import INDEX_NAME_RULE_MESSAGE, is_valid_index_name
+
+		config = self.advanced_config or {}
+		if isinstance(config, str):
+			try:
+				config = json.loads(config or "{}")
+			except ValueError:
+				return
+		if not is_valid_index_name((config or {}).get("pinecone_index_name")):
+			frappe.throw(_(INDEX_NAME_RULE_MESSAGE))
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":
@@ -156,7 +176,9 @@ class KnowledgeSource(Document):
 		# Check if embedding_model or embedding_provider changed
 		old_model = frappe.db.get_value("Knowledge Source", self.name, "embedding_model")
 		old_provider = frappe.db.get_value("Knowledge Source", self.name, "embedding_provider")
-		if old_model != self.embedding_model or old_provider != self.embedding_provider:
+		old_size = frappe.db.get_value("Knowledge Source", self.name, "embedding_dimensions") or None
+		size_changed = old_size != (self.get("embedding_dimensions") or None)
+		if old_model != self.embedding_model or old_provider != self.embedding_provider or size_changed:
 			frappe.msgprint(
 				_(
 					"Warning: You changed the embedding model or provider, but this Knowledge Source "
@@ -176,13 +198,13 @@ class KnowledgeSource(Document):
 
 	def on_trash(self):
 		# Frappe runs on_trash BEFORE the link check: stay non-destructive, only snapshot.
-		from huf.ai.knowledge.sources.teardown import snapshot_teardown
+		from huf.ai.knowledge.ingestion.teardown import snapshot_teardown
 
 		self.flags.teardown_snapshot = snapshot_teardown(self)
 
 	def after_delete(self):
 		# Reached only once the delete is certain (links checked, row removed).
-		from huf.ai.knowledge.sources.teardown import delete_dependents, delete_index_file, run_teardown
+		from huf.ai.knowledge.ingestion.teardown import delete_dependents, delete_index_file, run_teardown
 
 		delete_dependents(self.name)
 		delete_index_file(self)
@@ -191,7 +213,7 @@ class KnowledgeSource(Document):
 			run_teardown(snapshot)
 
 	def after_rename(self, old, new, merge=False):
-		from huf.ai.knowledge.sources.teardown import rename_local_storage
+		from huf.ai.knowledge.ingestion.teardown import rename_local_storage
 
 		rename_local_storage(old, new)
 		if self.knowledge_type in EXTERNAL_NAME_TYPES:
@@ -239,8 +261,9 @@ def test_search(
 	payload: results, excluded chunks, diagnostics, token preview and stats.
 	"""
 	from huf.ai.api_support import require_permission
-	from huf.ai.knowledge.api.safe_input import require_query
 	from huf.ai.knowledge.insights.playground import playground_search
+
+	from huf.ai.knowledge.api.safe_input import require_query
 
 	require_permission(frappe.has_permission("Knowledge Source", "read", knowledge_source), "Not permitted to read this Knowledge Source")
 	query = require_query(query)
@@ -252,6 +275,9 @@ def test_search(
 	)
 	for key in ("results", "excluded"):
 		out[key] = _add_input_info(out[key], knowledge_source)
+	if not int(detailed) and out.get("errors") and not out["results"]:
+		# A failed search must not read as "no results": the plain list has no room for errors.
+		frappe.throw(_("This source could not be searched. {0}").format(out["errors"][0]["reason"]))
 	return out if int(detailed) else out["results"]
 
 
@@ -351,6 +377,7 @@ def test_connection(knowledge_source: str):
 				model=config["model"],
 				api_key=config.get("api_key"),
 				api_base=config.get("api_base"),
+				dimensions=config.get("dimensions"),
 			)
 
 		try:
