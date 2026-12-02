@@ -13,6 +13,7 @@ from huf.ai.knowledge.api.safe_input import MAX_QUERY_CHARS, MAX_TOP_K, run_with
 from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, mask_config, merge_placeholders
 from huf.ai.knowledge.ingestion import direct
 from huf.ai.knowledge.insights import overview
+from huf.ai.knowledge.tests.committed_db import delete_committed
 from huf.huf.doctype.knowledge_source import knowledge_source as ks_module
 
 ON_BENCH = bool(getattr(frappe, "db", None))
@@ -157,10 +158,11 @@ class TestWhitelistMethods(unittest.TestCase):
 class TestOnBench(unittest.TestCase):
 	@classmethod
 	def setUpClass(cls):
+		frappe.db.rollback()  # drop any snapshot left by an earlier module before the first write
 		cls.reader = _user("l10-reader@example.com", "Huf User")
 		cls.manager = _user("l10-manager@example.com", "Huf Manager")
 		name = "L10 Secret Source"
-		frappe.db.delete("Knowledge Source", {"name": name})
+		delete_committed("Knowledge Source", {"name": name})
 		doc = frappe.get_doc(
 			{
 				"doctype": "Knowledge Source",
@@ -175,9 +177,7 @@ class TestOnBench(unittest.TestCase):
 	@classmethod
 	def tearDownClass(cls):
 		frappe.set_user("Administrator")
-		frappe.db.rollback()
-		frappe.db.delete("Knowledge Source", {"name": cls.name})
-		frappe.db.commit()
+		delete_committed("Knowledge Source", {"name": cls.name})
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
