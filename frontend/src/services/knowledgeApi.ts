@@ -185,8 +185,7 @@ export interface AdvancedConfigSchemaEntry {
   default?: unknown;
   help_text?: string;
   options?: string[];
-  min?: number;
-  max?: number;
+  min?: number; max?: number;
   visible_when?: Record<string, unknown>;
   secret?: boolean;
   pattern?: string;

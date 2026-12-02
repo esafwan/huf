@@ -383,7 +383,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 
 	def destroy(self) -> None:
 		"""Delete the SQLite file(s) including WAL/SHM side files."""
-		from .storage_cleanup import remove_sqlite_files
+		from ..ingestion.storage_cleanup import remove_sqlite_files
 
 		remove_sqlite_files(self.db_path)
 
