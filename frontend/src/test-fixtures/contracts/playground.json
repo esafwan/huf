@@ -1,0 +1,146 @@
+{
+	"diagnostics": [
+		{
+			"reason": "Still indexing",
+			"source": "KS-vec",
+			"status": "Pending"
+		}
+	],
+	"errors": [
+		{
+			"reason": "the search failed",
+			"source": "KS-pine"
+		}
+	],
+	"excluded": [
+		{
+			"chunk_id": "c2",
+			"metadata": {
+				"input_id": "KI-1"
+			},
+			"ref": null,
+			"score": 0.012,
+			"source": "KS-hybrid",
+			"text": "Refunds are issued within 14 days of the request.",
+			"title": "shipping.md"
+		}
+	],
+	"modes": {
+		"KS-hybrid": [
+			"hybrid"
+		],
+		"KS-pine": [
+			"vector"
+		],
+		"KS-vec": []
+	},
+	"results": [
+		{
+			"chunk_id": "c1",
+			"metadata": {
+				"input_id": "KI-1"
+			},
+			"ref": null,
+			"score": 0.031,
+			"source": "KS-hybrid",
+			"text": "Refunds are issued within 14 days of the request.",
+			"title": "refunds.md"
+		}
+	],
+	"score_scales": {
+		"KS-hybrid": {
+			"kind": "rank_fusion",
+			"label": "Rank fusion score, about 0.01 to 0.05",
+			"max": 0.05,
+			"step": 0.005,
+			"suggested_min": null
+		},
+		"KS-pine": {
+			"kind": "cosine",
+			"label": "Cosine similarity, higher is closer",
+			"max": 1.0,
+			"step": 0.05,
+			"suggested_min": null
+		},
+		"KS-vec": {
+			"kind": "unknown",
+			"label": "Backend specific score",
+			"max": null,
+			"step": 0.05,
+			"suggested_min": null
+		}
+	},
+	"stats": {
+		"dropped_by_filter": 0,
+		"dropped_by_min_score": 1,
+		"latency_ms": 7,
+		"min_score": 0.02,
+		"mode_requested": "hybrid",
+		"not_available": "Not available for this backend",
+		"per_source": [
+			{
+				"hits": 2,
+				"kept": 1,
+				"knowledge_type": "sqlite_hybrid",
+				"latency_ms": 7,
+				"mode_applied": "hybrid",
+				"mode_note": null,
+				"score_kind": "rank_fusion",
+				"skipped": null,
+				"source": "KS-hybrid",
+				"suggested_min_score": null,
+				"supported_modes": [
+					"hybrid"
+				]
+			},
+			{
+				"hits": 0,
+				"kept": 0,
+				"latency_ms": 7,
+				"mode_applied": null,
+				"mode_note": null,
+				"score_kind": "unknown",
+				"skipped": "not_ready",
+				"source": "KS-vec",
+				"suggested_min_score": null,
+				"supported_modes": []
+			},
+			{
+				"error": "the search failed",
+				"hits": 0,
+				"kept": 0,
+				"knowledge_type": "pinecone",
+				"latency_ms": 7,
+				"mode_applied": "vector",
+				"mode_note": "Not available for this backend",
+				"score_kind": "cosine",
+				"skipped": "error",
+				"source": "KS-pine",
+				"suggested_min_score": null,
+				"supported_modes": [
+					"vector"
+				]
+			}
+		],
+		"returned": 1,
+		"skip_labels": {
+			"KS-pine": "Search failed",
+			"KS-vec": "Index is not ready"
+		},
+		"top_k": 5
+	},
+	"token_preview": {
+		"budget": 4000,
+		"estimated": true,
+		"segments": [
+			{
+				"included": true,
+				"rank": 1,
+				"text": "Refunds are issued within 14 days of the request.",
+				"title": "refunds.md",
+				"tokens": 13
+			}
+		],
+		"used": 13
+	}
+}

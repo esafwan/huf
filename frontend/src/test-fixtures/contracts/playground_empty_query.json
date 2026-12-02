@@ -1,0 +1,16 @@
+{
+	"diagnostics": [],
+	"errors": [],
+	"excluded": [],
+	"modes": {},
+	"results": [],
+	"stats": {
+		"dropped_by_filter": 0,
+		"dropped_by_min_score": 0,
+		"latency_ms": 7,
+		"not_available": "Not available for this backend",
+		"per_source": [],
+		"skip_labels": {}
+	},
+	"token_preview": null
+}
