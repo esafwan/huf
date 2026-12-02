@@ -71,7 +71,10 @@
 		"test_connection",
 		"seeding_metadata_section",
 		"source_app",
-		"source_file"
+		"source_file",
+		"ingestion_pipeline_section",
+		"pipeline_stages",
+		"pipeline_version"
 	],
 	"fields": [
 		{
@@ -101,7 +104,6 @@
 			"fieldtype": "Select",
 			"label": "Knowledge Type",
 			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch",
-
 			"reqd": 1
 		},
 		{
@@ -117,7 +119,6 @@
 			"fieldtype": "Section Break",
 			"label": "Vector Settings",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "embedding_model",
@@ -126,7 +127,6 @@
 			"description": "LiteLLM model identifier, e.g. openai/text-embedding-3-small",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
 			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "vector_dimension",
@@ -137,7 +137,6 @@
 			"description": "Must match the embedding model output dimensionality",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
 			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "column_break_vector",
@@ -150,7 +149,6 @@
 			"options": "AI Provider",
 			"description": "AI Provider for API key resolution",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "chroma_server_section",
@@ -529,6 +527,27 @@
 			"label": "Source File",
 			"read_only": 1,
 			"hidden": 1
+		},
+		{
+			"fieldname": "ingestion_pipeline_section",
+			"fieldtype": "Section Break",
+			"label": "Ingestion Pipeline",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "pipeline_stages",
+			"fieldtype": "Table",
+			"label": "Pipeline Stages",
+			"options": "Knowledge Pipeline Stage",
+			"description": "Optional ordered ingestion stages. Empty keeps the default extract and chunk flow."
+		},
+		{
+			"fieldname": "pipeline_version",
+			"fieldtype": "Data",
+			"label": "Pipeline Version",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Hash of the stage list and chunking settings."
 		}
 	],
 	"index_web_pages_for_search": 1,
