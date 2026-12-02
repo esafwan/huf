@@ -71,6 +71,24 @@ describe('AdvancedConfigFields', () => {
     expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('new-key');
   });
 
+  it('offers an explicit Clear for a saved secret, describes the field, and keeps the secret out of the DOM', async () => {
+    const { container } = render(<Harness saved />);
+    const input = (await screen.findByLabelText('API key')) as HTMLInputElement;
+    expect(input.placeholder).toBe('Saved. Type to replace.');
+    const ids = (input.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids.map((id) => document.getElementById(id)?.textContent).join(' ')).toMatch(/Clear to remove/);
+    expect(container.innerHTML).not.toContain('********');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull());
+  });
+
+  it('has no Clear action when nothing is saved', async () => {
+    render(<Harness />);
+    await screen.findByLabelText('API key');
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
   it('lets fractional values through browser validation (alpha step, whole-number fields untouched)', async () => {
     render(<Harness />);
     const clusters = (await screen.findByLabelText('Clusters')) as HTMLInputElement;

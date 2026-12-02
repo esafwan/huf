@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useState, type ComponentProps } from 'react';
+import { forwardRef, useEffect, useId, useState, type ComponentProps } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -172,6 +172,11 @@ const SecretInput = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(f
   const [shown, setShown] = useState(false);
   const isSaved = value === SECRET_PLACEHOLDER;
   const [draft, setDraft] = useState('');
+  const hintId = useId();
+  const clear = () => {
+    setDraft('');
+    onChange?.({ target: { value: '' } } as React.ChangeEvent<HTMLInputElement>);
+  };
   return (
     <div className="relative">
       <Input
@@ -179,9 +184,10 @@ const SecretInput = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(f
         ref={ref}
         type={shown ? 'text' : 'password'}
         autoComplete="new-password"
-        className="pr-16"
+        className={isSaved ? 'pr-28' : 'pr-16'}
         value={isSaved ? draft : value}
         placeholder={isSaved ? 'Saved. Type to replace.' : rest.placeholder}
+        aria-describedby={isSaved ? [hintId, rest['aria-describedby']].filter(Boolean).join(' ') : rest['aria-describedby']}
         onChange={(e) => {
           if (isSaved) {
             setDraft(e.target.value);
@@ -191,14 +197,22 @@ const SecretInput = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(f
           onChange?.(e);
         }}
       />
-      <button
-        type="button"
-        onClick={() => setShown((v) => !v)}
-        aria-pressed={shown}
-        className="absolute inset-y-0 right-2 text-xs font-medium text-signal-ink hover:underline"
-      >
-        {shown ? 'Hide' : 'Show'}
-      </button>
+      {isSaved && <span id={hintId} className="sr-only">A value is saved. Leave empty to keep it, type to replace it, or choose Clear to remove it.</span>}
+      <div className="absolute inset-y-0 right-2 flex items-center gap-2">
+        {isSaved && (
+          <button type="button" onClick={clear} className="text-xs font-medium text-signal-ink hover:underline">
+            Clear
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setShown((v) => !v)}
+          aria-pressed={shown}
+          className="text-xs font-medium text-signal-ink hover:underline"
+        >
+          {shown ? 'Hide' : 'Show'}
+        </button>
+      </div>
     </div>
   );
 });
