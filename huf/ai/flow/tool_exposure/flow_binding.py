@@ -265,13 +265,13 @@ def invoke_bound_flow(bound: BoundFlow, args: dict | None, *, agent_run_id: str 
 		return _fail("ineligible", "; ".join(problems))
 
 	current_fp = PinnedVersion.pin(defn).fingerprint
-	if bound.pinned_fingerprint and current_fp != bound.pinned_fingerprint:
+	if not bound.pinned_fingerprint or current_fp != bound.pinned_fingerprint:
 		return _fail(
 			"stale_pin",
 			"Bound flow definition has changed since it was pinned. Re-pin the binding to run it.",
 		)
 
-	schema_err = _validate_args_against_schema(args or {}, bound.input_schema)
+	schema_err = _validate_args_against_schema(args if args is not None else {}, bound.input_schema)
 	if schema_err:
 		return _fail("invalid_input", schema_err)
 
@@ -299,7 +299,6 @@ def invoke_bound_flow(bound: BoundFlow, args: dict | None, *, agent_run_id: str 
 				"huf.ai.flow.engine.run_flow",
 				queue="default",
 				flow_run_name=run_name,
-				user=frappe.session.user,
 			)
 			return {
 				"ok": True,

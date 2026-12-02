@@ -174,7 +174,13 @@ class TestInvokeBoundFlow(unittest.TestCase):
 		self.assertEqual(res["status"], "recursion_limit")
 
 	def test_permission_denied_fails_closed(self):
-		with mock.patch("huf.ai.flow.tool_exposure.flow_binding.guard_flow", side_effect=frappe.PermissionError("No")):
+		perm_cls = getattr(frappe, "PermissionError", None)
+		perm_exc = (
+			perm_cls("No")
+			if isinstance(perm_cls, type) and issubclass(perm_cls, BaseException)
+			else PermissionError("No")
+		)
+		with mock.patch("huf.ai.flow.tool_exposure.flow_binding.guard_flow", side_effect=perm_exc):
 			res = invoke_bound_flow(_bound_flow(), {"order_id": "SO-1"})
 		self.assertFalse(res["ok"])
 		self.assertEqual(res["status"], "permission_denied")
@@ -250,7 +256,11 @@ class TestInvokeBoundFlow(unittest.TestCase):
 		self.assertEqual(res["status"], "Queued")
 		self.assertEqual(res["output"], {"async": True, "flow_run_id": "AFR-0002"})
 		mock_commit.assert_called_once()
-		mock_enqueue.assert_called_once()
+		mock_enqueue.assert_called_once_with(
+			"huf.ai.flow.engine.run_flow",
+			queue="default",
+			flow_run_name="AFR-0002",
+		)
 
 
 class TestLazyDiscoveryFlows(unittest.TestCase):

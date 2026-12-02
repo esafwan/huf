@@ -114,7 +114,7 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 	bindings = frappe.get_all(
 		"Agent Procedure Binding",
 		filters={"agent": agent_name, "enabled": 1},
-		fields=["name", "procedure", "procedure_id", "priority", "fallback_enabled", "modified"],
+		fields=["name", "target_type", "procedure", "procedure_id", "priority", "fallback_enabled", "modified"],
 		order_by="priority desc, modified desc",
 	)
 	if not bindings:
@@ -124,7 +124,7 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 	resolved: list[BoundProcedure] = []
 
 	for binding in bindings:
-		if binding.get("target_type") == "Flow":
+		if binding.get("target_type") == "Flow" or not binding.get("procedure"):
 			continue
 		if len(resolved) >= cap:
 			frappe.logger("huf").warning(
