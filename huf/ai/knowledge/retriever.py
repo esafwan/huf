@@ -8,6 +8,7 @@ from frappe import _
 from huf.ai.api_support import require_permission
 
 from .backends import get_backend, ChunkResult
+from .ranking.dedup import dedup_across_sources
 from .ranking.score_merge import merge_rank
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
@@ -156,7 +157,7 @@ def run_search(
 
 	for info in per_source:
 		info["kept"] = sum(1 for r in kept if r["source"] == info["source"])
-	kept = merge_rank(kept, sources)
+	kept = dedup_across_sources(merge_rank(kept, sources))
 	excluded.sort(key=lambda x: x["score"], reverse=True)
 	return {
 		"results": kept[:top_k],
