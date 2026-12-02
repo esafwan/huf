@@ -37,8 +37,8 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-x-8 gap-y-3">
           <Stat label="Sources searched" value={names.length} />
-          <Stat label="Passages retrieved" value={retrieved} />
-          {knowledge.chunksInjected > 0 && <Stat label="Passages injected" value={knowledge.chunksInjected} />}
+          <Stat label="Passages found" value={retrieved} />
+          {knowledge.chunksInjected > 0 && <Stat label="Passages used" value={knowledge.chunksInjected} />}
           {retrieved > 0 && <Stat label="Cited in answer" value={`${cited.size} of ${retrieved}`} />}
         </div>
 
@@ -68,7 +68,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
         )}
 
         {retrieved > 0 && (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Retrieved passages table">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Passages found">
             <table className="w-full min-w-[32rem] text-ui-text" data-testid="run-chunks">
               <caption className="pb-1 text-left font-mono text-micro uppercase tracking-wide text-steel">Passages</caption>
               <thead>

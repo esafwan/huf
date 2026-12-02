@@ -16,7 +16,7 @@ describe('SourcesDrawer cited-first', () => {
     expect(screen.getByText('Sources (2)')).toBeInTheDocument();
     const group = screen.getByTestId('also-retrieved') as HTMLDetailsElement;
     expect(group.open).toBe(false);
-    expect(within(group).getByText('Also retrieved (2)')).toBeInTheDocument();
+    expect(within(group).getByText('Also found (2)')).toBeInTheDocument();
     expect(screen.getAllByTestId('cited-by-filename')).toHaveLength(1);
   });
   it('falls back to markers when cited is absent', () => {
@@ -31,7 +31,7 @@ describe('RunKnowledgeCard', () => {
     render(<MemoryRouter><RunKnowledgeCard knowledge={k} /></MemoryRouter>);
     expect(screen.getByText('2 of 4')).toBeInTheDocument();
     expect(screen.getByText('cited by file name')).toBeInTheDocument();
-    const region = screen.getByRole('region', { name: 'Retrieved passages table' });
+    const region = screen.getByRole('region', { name: 'Passages found' });
     expect(region).toHaveAttribute('tabindex', '0');
   });
 });

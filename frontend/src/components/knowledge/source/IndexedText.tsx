@@ -45,7 +45,7 @@ export function IndexedText({ knowledgeInput, version, indexed }: IndexedTextPro
   else if (error) body = <p role="alert" className="text-sm text-steel">{error}</p>;
   else if (!data) body = <Skeleton className="h-24 w-full" />;
   else if (!data.supported) {
-    body = <p className="text-sm text-steel">This source&apos;s search store cannot show the indexed text. The original is still available above.</p>;
+    body = <p className="text-sm text-steel">This source&apos;s search server cannot show the indexed text. The original is still available above.</p>;
   } else if (data.total === 0) body = <p className="text-sm text-steel">No text was indexed for this document.</p>;
   else {
     const last = Math.min(data.start + data.chunks.length, data.total);

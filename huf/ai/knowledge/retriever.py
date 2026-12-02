@@ -47,7 +47,7 @@ def get_search_diagnostics(source_names: list[str], errored=()) -> list[dict[str
 			elif not frappe.has_permission("Knowledge Source", "read", source_name):
 				reason = _("permission denied (requires read access to Knowledge Source)")
 			elif source_name in errored:
-				reason = _("search failed for this source (see Error Log)")
+				reason = _("search failed for this source. Try again, or check its connection in Settings")
 			elif (source.get("total_chunks") or 0) > 0:
 				reason = _("no passage matched this query and its filters (the index has {0} chunks)").format(
 					source.get("total_chunks")

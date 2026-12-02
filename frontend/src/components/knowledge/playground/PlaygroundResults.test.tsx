@@ -9,7 +9,7 @@ const response = (results: PlaygroundChunk[], excluded: PlaygroundChunk[]): Play
   results,
   excluded,
   diagnostics: [],
-  stats: { latency_ms: 10, per_source: [{ source: 'KS', hits: 3, skipped: null, latency_ms: 10, mode_applied: 'hybrid', mode_note: null }], dropped_by_min_score: excluded.length, dropped_by_filter: 0, skip_labels: {}, not_available: 'Not available for this backend' },
+  stats: { latency_ms: 10, per_source: [{ source: 'KS', hits: 3, skipped: null, latency_ms: 10, mode_applied: 'hybrid', mode_note: null }], dropped_by_min_score: excluded.length, dropped_by_filter: 0, skip_labels: {}, not_available: 'Not available for this source' },
   modes: { KS: ['hybrid'] },
   token_preview: null,
 });
@@ -20,7 +20,7 @@ describe('PlaygroundResults', () => {
     render(<PlaygroundResults {...base} minScore={0.65} run={response([chunk('a', 0.9), chunk('b', 0.7)], [chunk('c', 0.4)])} />);
     expect(screen.getAllByTestId('chunk')).toHaveLength(2);
     expect(screen.getAllByTestId('chunk-excluded')).toHaveLength(1);
-    expect(screen.getByTestId('threshold-line')).toHaveTextContent('MIN SCORE 0.65');
+    expect(screen.getByTestId('threshold-line')).toHaveTextContent('Min score 0.65');
     expect(screen.getByText(/1 below threshold/)).toBeInTheDocument();
   });
 
@@ -52,7 +52,7 @@ describe('PlaygroundResults', () => {
     expect(screen.getByText(/scores differ by source/)).toBeInTheDocument();
     expect(screen.queryByText(/ranked by score/)).toBeNull();
     expect(screen.getAllByTestId('chunk')[1]).toHaveTextContent('Kw8.28');
-    expect(screen.getByTestId('also-in')).toHaveTextContent('also in: Kw');
+    expect(screen.getByTestId('also-in')).toHaveTextContent('Also in: Kw');
   });
 
   it('a 0.5973 score is not displayed as 0.60', () => {
@@ -61,9 +61,9 @@ describe('PlaygroundResults', () => {
   });
 
   it('says the source could not be searched instead of showing the empty state', () => {
-    const run = { ...response([], []), errors: [{ source: 'KS', reason: 'the search store is unreachable' }] };
+    const run = { ...response([], []), errors: [{ source: 'KS', reason: 'the search server could not be reached' }] };
     render(<PlaygroundResults {...base} minScore={null} run={run} />);
-    expect(screen.getByTestId('search-error')).toHaveTextContent('This source could not be searched (the search store is unreachable). Nothing matched.');
+    expect(screen.getByTestId('search-error')).toHaveTextContent('This source could not be searched (the search server could not be reached). Nothing matched.');
     expect(screen.queryByTestId('no-results')).toBeNull();
   });
 });

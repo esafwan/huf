@@ -43,7 +43,7 @@ export function Diagnostics({ run }: { run: PlaygroundResponse | null }) {
       <Kv k="Returned to agent" v={n(run.results.length)} />
       <Kv k="Dropped by min score" v={n(stats.dropped_by_min_score)} warn={stats.dropped_by_min_score > 0} />
       <Kv k="Dropped by filter" v={n(stats.dropped_by_filter)} />
-      <Kv k="Hits per method" v="Not available for this backend" />
+      <Kv k="Hits per method" v="Not available for this source" />
       {note && <Kv k="Mode" v={note} warn />}
       {stats.per_source.filter((s) => s.skipped).map((s) => (
         <p key={s.source} className="mt-1 text-micro text-warning">

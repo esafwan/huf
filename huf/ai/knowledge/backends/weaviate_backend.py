@@ -458,7 +458,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			if not self._initialized:
 				return (False, "Backend not initialized")
 			if not self.client or not self.client.is_ready():
-				return (False, "Weaviate server not ready")
+				return (False, "The server is not ready yet. Try again in a moment.")
 			return (True, "Healthy")  # noqa: TRY300
 		except Exception as exc:  # noqa: BLE001
 			return (False, str(exc))

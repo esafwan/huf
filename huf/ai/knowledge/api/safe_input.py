@@ -64,7 +64,7 @@ def check_filters(filters: Any) -> dict | None:
 	"""Search filters must be a small JSON object."""
 	filters = parse_json_arg(filters, _("filters"), kind=dict)
 	if filters and len(filters) > MAX_FILTER_KEYS:
-		invalid(_("filters has too many keys"))
+		invalid(_("There are too many filters. Remove some and try again."))
 	return filters
 
 

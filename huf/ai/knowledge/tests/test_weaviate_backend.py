@@ -507,7 +507,7 @@ class TestWeaviateBackend(unittest.TestCase):
 		self.assertEqual(self.backend.health_check(), (True, "Healthy"))
 
 		self.mock_client.is_ready.return_value = False
-		self.assertEqual(self.backend.health_check(), (False, "Weaviate server not ready"))
+		self.assertEqual(self.backend.health_check(), (False, "The server is not ready yet. Try again in a moment."))
 
 	def test_health_check_not_initialized(self):
 		is_healthy, message = WeaviateBackend().health_check()

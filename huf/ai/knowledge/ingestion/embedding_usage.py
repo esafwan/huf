@@ -53,7 +53,7 @@ def stored_error(exc: BaseException, expected: int | None) -> str:
 	actual = last_dimension()
 	if hit and expected and actual and int(actual) != int(expected):
 		return (
-			f"The embedding size ({int(actual)}) does not match this source ({int(expected)}). "
-			"Change the dimension in Settings and rebuild."
+			f"The embedding model does not match this source: it gives {int(actual)} values but the source expects {int(expected)}. "
+			"Switch back to the original model, or rebuild the source in Settings."
 		)
 	return text[:500] if text else exc.__class__.__name__

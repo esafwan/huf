@@ -68,7 +68,7 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           })}
         </ToggleGroup>
         {!multiSource && modes && v.mode && !modes.includes(v.mode) && (
-          <p className="mt-1 text-micro text-steel">Not available for this backend. It runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
+          <p className="mt-1 text-micro text-steel">This source cannot switch modes. It runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-3">
