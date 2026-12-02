@@ -239,5 +239,5 @@ class TestHybridAlpha(unittest.TestCase):
 		return backend._hybrid_alpha()
 
 	def test_values(self):
-		for raw, expected in ((0, 0.0), (0.3, 0.3), (1, 1.0), ("0", 0.0), ("", 0.5), (None, 0.5), ("missing", 0.5), (" ", 0.5)):
+		for raw, expected in ((0, 0.0), (0.3, 0.3), (1, 1.0), ("0", 0.0), ("", 0.75), (None, 0.75), ("missing", 0.75), (" ", 0.75)):
 			self.assertEqual(self._alpha(raw), expected, raw)
