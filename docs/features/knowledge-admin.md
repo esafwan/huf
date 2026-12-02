@@ -71,7 +71,7 @@ Requirements and notes for each backend (select **External database** in the cre
 
 **pgvector exact scan.** When the embedding is too large for an index, no index is created and every search compares against all rows. That is correct but slower on big sources. The source header then shows a Search Note ("Large embeddings (N): search uses exact scan, which is slower on big sources. Set a smaller Embedding size to get a faster index."). Setting an Embedding size of 2000 or less, where the model allows it, gets you an index.
 
-**Search modes.** Keyword runs on SQLite FTS, vector on SQLite Vec, FAISS, Chroma, pgvector, zvec and Pinecone, hybrid on SQLite Hybrid. For other backends, or a mode a backend cannot run, the app says "Not available for this backend" rather than pretending.
+**Search modes.** Keyword runs on SQLite FTS, vector on SQLite Vec, FAISS, Chroma, pgvector, zvec and Pinecone, hybrid on SQLite Hybrid. For other backends, or a mode a backend cannot run, the app says "Not available for this source" rather than pretending.
 
 ## Retrieval log
 
@@ -82,7 +82,7 @@ Every agent search writes one **Knowledge Retrieval Log** row (readable by Syste
 | `agent` | An agent run (default; older rows read as agent). |
 | `playground` | A search run from the playground. Excluded from the Overview unless included explicitly. |
 
-Logging never fails a search. A source whose search fails three times within ten minutes is marked **Error** ("Search is failing: the search store could not be reached"). Fix the connection and re-check the source to bring it back.
+Logging never fails a search. A source whose search fails three times within ten minutes is marked **Error** ("Search is not working: the search server could not be reached"). Fix the connection and re-check the source to bring it back.
 
 ## Score meanings and suggested minimums
 

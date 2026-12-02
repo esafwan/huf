@@ -75,7 +75,7 @@ After changing an embedding model on an existing source, use **Rebuild Index**.
 - On the built-in hybrid backend (SQLite Hybrid), paraphrased questions rank lower than with a pure vector backend. In our 12-question paraphrase test the right document was first for 4 of 12 questions on hybrid and 11 of 12 on FAISS, Chroma and SQLite Vec (all 12 within the top 5).
 - Scores differ by backend (see [score meanings](../features/knowledge-admin.md#score-meanings-and-suggested-minimums)). A min score that suits one source does not suit another. Hybrid and keyword scores have no useful threshold.
 - Suggested minimums come from one small corpus and one embedding model; treat them as starting points.
-- Search mode control only exists for backends that can run more than one mode in the app; others say "Not available for this backend".
+- Search mode control only exists for backends that can run more than one mode in the app; others say "Not available for this source".
 - External backends: Test connection was verified live against Pinecone with a real key; the Pinecone host setting is covered by unit tests only and was not run against Pinecone Local; pgvector, Weaviate and Redis were not re-verified live for these lanes. Deleting a source leaves the external index, table or collection itself in place (only this source's data is removed, except Chroma server and Redis which drop this source's collection and index).
 - Zip files cannot be previewed before indexing.
 - Lanes L13 to L16 were built as separate branches; confirm each is merged before release.
