@@ -85,6 +85,10 @@ def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
 		key = (config.get("pinecone_api_key") or "").strip()
 		if not key:
 			frappe.throw(_("Pinecone API key is required"))
+		from huf.ai.knowledge.backends.pinecone_backend import INDEX_NAME_RULE_MESSAGE, is_valid_index_name
+
+		if not is_valid_index_name(config.get("pinecone_index_name")):
+			frappe.throw(_(INDEX_NAME_RULE_MESSAGE))
 		Pinecone(api_key=key).list_indexes()
 		return True, "Healthy"
 	return None
