@@ -15,6 +15,7 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from .fts_query import KEYWORD_RRF_WEIGHT, VECTOR_RRF_WEIGHT, build_fts_query
 
 
 def check_sqlite_vec_available() -> bool:
@@ -239,14 +240,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			return cursor.rowcount
 
 	def _escape_fts_query(self, query: str) -> str:
-		special_chars = ['"', "'", "(", ")", "*", ":", "^", "-", "+"]
-		result = query
-		for char in special_chars:
-			result = result.replace(char, " ")
-		terms = result.split()
-		if len(terms) > 1:
-			return " OR ".join(f'"{term}"' for term in terms if term)
-		return result
+		return build_fts_query(query)
 
 	def search(
 		self,
@@ -351,14 +345,14 @@ class SQLiteHybridBackend(KnowledgeBackend):
 					-- Rows present in vec_results (with or without fts match)
 					SELECT
 						v.rowid as rowid,
-						COALESCE(1.0 / (60 + v.rnk), 0.0) + COALESCE(1.0 / (60 + f.rnk), 0.0) as rrf_score
+						{VECTOR_RRF_WEIGHT} * (1.0 / (60 + v.rnk)) + COALESCE({KEYWORD_RRF_WEIGHT} / (60 + f.rnk), 0.0) as rrf_score
 					FROM vec_results v
 					LEFT JOIN fts_results f ON v.rowid = f.rowid
 					UNION
 					-- Rows only in fts_results (not in vec_results)
 					SELECT
 						f.rowid as rowid,
-						(1.0 / (60 + f.rnk)) as rrf_score
+						({KEYWORD_RRF_WEIGHT} / (60 + f.rnk)) as rrf_score
 					FROM fts_results f
 					WHERE f.rowid NOT IN (SELECT rowid FROM vec_results)
 				)
