@@ -77,7 +77,7 @@ class KnowledgeSource(Document):
 			frappe.throw(_("Chunk overlap must be less than chunk size"))
 
 	def validate_vector_settings(self):
-		from huf.ai.knowledge.ingestion.embedding_dimensions import apply_embedding_size
+		from huf.ai.knowledge.library.embedding_dimensions import apply_embedding_size
 
 		apply_embedding_size(self)
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
@@ -198,13 +198,13 @@ class KnowledgeSource(Document):
 
 	def on_trash(self):
 		# Frappe runs on_trash BEFORE the link check: stay non-destructive, only snapshot.
-		from huf.ai.knowledge.ingestion.teardown import snapshot_teardown
+		from huf.ai.knowledge.sources.teardown import snapshot_teardown
 
 		self.flags.teardown_snapshot = snapshot_teardown(self)
 
 	def after_delete(self):
 		# Reached only once the delete is certain (links checked, row removed).
-		from huf.ai.knowledge.ingestion.teardown import delete_dependents, delete_index_file, run_teardown
+		from huf.ai.knowledge.sources.teardown import delete_dependents, delete_index_file, run_teardown
 
 		delete_dependents(self.name)
 		delete_index_file(self)
@@ -213,7 +213,7 @@ class KnowledgeSource(Document):
 			run_teardown(snapshot)
 
 	def after_rename(self, old, new, merge=False):
-		from huf.ai.knowledge.ingestion.teardown import rename_local_storage
+		from huf.ai.knowledge.sources.teardown import rename_local_storage
 
 		rename_local_storage(old, new)
 		if self.knowledge_type in EXTERNAL_NAME_TYPES:

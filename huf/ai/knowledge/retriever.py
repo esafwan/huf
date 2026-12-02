@@ -12,7 +12,7 @@ from .api.safe_input import MAX_QUERY_CHARS
 from .backends import ChunkResult, get_backend
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
-from .ranking import search_health
+from .library import search_health
 from .ranking.score_merge import merge_rank
 
 
