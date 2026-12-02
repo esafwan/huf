@@ -15,6 +15,11 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from .fts_query import build_fts_query
+
+# Weighted RRF: the semantic leg is trusted more than the keyword leg (noisy on paraphrases).
+VECTOR_RRF_WEIGHT = 2.0
+KEYWORD_RRF_WEIGHT = 1.0
 
 
 def check_sqlite_vec_available() -> bool:
@@ -238,15 +243,8 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			cursor = conn.execute("DELETE FROM chunks WHERE input_id = ?", (input_id,))
 			return cursor.rowcount
 
-	def _escape_fts_query(self, query: str) -> str:
-		special_chars = ['"', "'", "(", ")", "*", ":", "^", "-", "+"]
-		result = query
-		for char in special_chars:
-			result = result.replace(char, " ")
-		terms = result.split()
-		if len(terms) > 1:
-			return " OR ".join(f'"{term}"' for term in terms if term)
-		return result
+	def _escape_fts_query(self, query: str):
+		return build_fts_query(query)
 
 	def search(
 		self,
@@ -339,6 +337,13 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			"""
 			params = [json.dumps(query_embedding), safe_fts_query, top_k]
 
+		if safe_fts_query is None:
+			# Nothing matchable in the question: vector-only, never an invalid MATCH.
+			fts_cte_sql = "SELECT 0 AS rowid, 0.0 AS bm25_score, 0 AS rnk WHERE 0"
+			params = [p for p in params if p != safe_fts_query]
+			if filter_clauses:
+				params = [json.dumps(query_embedding)] + filter_values + [top_k]
+
 		# Reciprocal Rank Fusion (RRF) Implementation
 		# Use LEFT JOIN + UNION to emulate FULL OUTER JOIN (compatible with SQLite < 3.39)
 		# k = 60 is standard for RRF
@@ -351,14 +356,14 @@ class SQLiteHybridBackend(KnowledgeBackend):
 					-- Rows present in vec_results (with or without fts match)
 					SELECT
 						v.rowid as rowid,
-						COALESCE(1.0 / (60 + v.rnk), 0.0) + COALESCE(1.0 / (60 + f.rnk), 0.0) as rrf_score
+						{VECTOR_RRF_WEIGHT} * (1.0 / (60 + v.rnk)) + COALESCE({KEYWORD_RRF_WEIGHT} / (60 + f.rnk), 0.0) as rrf_score
 					FROM vec_results v
 					LEFT JOIN fts_results f ON v.rowid = f.rowid
 					UNION
 					-- Rows only in fts_results (not in vec_results)
 					SELECT
 						f.rowid as rowid,
-						(1.0 / (60 + f.rnk)) as rrf_score
+						({KEYWORD_RRF_WEIGHT} / (60 + f.rnk)) as rrf_score
 					FROM fts_results f
 					WHERE f.rowid NOT IN (SELECT rowid FROM vec_results)
 				)
