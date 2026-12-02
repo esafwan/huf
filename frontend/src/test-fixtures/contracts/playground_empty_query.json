@@ -8,7 +8,7 @@
 		"dropped_by_filter": 0,
 		"dropped_by_min_score": 0,
 		"latency_ms": 7,
-		"not_available": "Not available for this backend",
+		"not_available": "Not available for this source",
 		"per_source": [],
 		"skip_labels": {}
 	},

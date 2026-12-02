@@ -97,11 +97,11 @@ describe('VariantFields score scale (mutation gaps)', () => {
   it('says when the picked mode is not available for the backend', () => {
     const meta = { kind: null, suggestedMin: null, supportedModes: ['keyword' as const] };
     render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, mode: 'vector' }} meta={meta} />);
-    expect(screen.getByText('Not available for this backend. It runs Keyword.')).toBeInTheDocument();
+    expect(screen.getByText('This source cannot switch modes. It runs Keyword.')).toBeInTheDocument();
   });
   it('does not say so for several sources', () => {
     const meta = { kind: null, suggestedMin: null, supportedModes: ['keyword' as const] };
     render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, mode: 'vector' }} meta={meta} multiSource />);
-    expect(screen.queryByText(/Not available for this backend/)).toBeNull();
+    expect(screen.queryByText(/cannot switch modes/)).toBeNull();
   });
 });

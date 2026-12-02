@@ -102,7 +102,7 @@ describe('PlaygroundResults mutation gaps', () => {
   });
   it('prints the threshold exactly, not rounded to two decimals', () => {
     render(<PlaygroundResults {...base} minScore={0.025} run={response([chunk('a', 0.9)], [chunk('c', 0.01)])} />);
-    expect(screen.getByTestId('threshold-line')).toHaveTextContent('MIN SCORE 0.025');
+    expect(screen.getByTestId('threshold-line')).toHaveTextContent('Min score 0.025');
     expect(screen.getByLabelText('Min score 0.025')).toBeInTheDocument();
   });
 });

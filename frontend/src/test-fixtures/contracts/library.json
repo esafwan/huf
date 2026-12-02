@@ -16,7 +16,7 @@
 			"knowledge_type": "sqlite_fts",
 			"modified": "2026-06-02 00:00:00",
 			"name": "KS-b",
-			"reason": "Invalid API key or credentials.",
+			"reason": "The API key was rejected. Check it in the AI provider settings.",
 			"scope": "Site",
 			"source_name": "B",
 			"status": "Error",

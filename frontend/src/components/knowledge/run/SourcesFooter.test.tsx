@@ -21,7 +21,7 @@ describe('SourcesFooter cited count', () => {
   it('says retrieved passages when none were cited', () => {
     knowledge.current = { citations: [c(1, { cited: false }), c(2, { cited: false })], sourcesUsed: ['S'], skipped: [], chunksInjected: 0, response: '' };
     show();
-    expect(screen.getByRole('button', { name: 'Retrieved passages (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Passages found (2)' })).toBeInTheDocument();
   });
   it('hands the answer to the drawer for the marker fallback', () => {
     knowledge.current = { citations: [c(1), c(2), c(3)], sourcesUsed: ['S'], skipped: [], chunksInjected: 0, response: 'yes [3]' };

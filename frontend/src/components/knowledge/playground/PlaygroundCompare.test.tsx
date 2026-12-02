@@ -37,8 +37,8 @@ describe('KnowledgePlayground compare mode', () => {
     expect(screen.getByText('Variant A')).toBeInTheDocument();
     const b = screen.getByTestId('variant-b-results');
     expect(within(b).getByText('Variant B')).toBeInTheDocument();
-    expect(within(b).getByTestId('threshold-line')).toHaveTextContent('MIN SCORE 0.30');
-    expect(within(b).getByText(/Backend default/)).toBeInTheDocument();
+    expect(within(b).getByTestId('threshold-line')).toHaveTextContent('Min score 0.30');
+    expect(within(b).getByText(/Default · ranked by score/)).toBeInTheDocument();
     expect(within(b).queryByText('text a')).toBeNull();
   });
   it('shows a single unlabelled list without compare', () => {

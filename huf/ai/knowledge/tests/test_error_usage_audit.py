@@ -17,8 +17,8 @@ from huf.ai.knowledge.ingestion import usage as usage_mod
 from huf.ai.knowledge.library.reasons import friendly_reason
 
 MODEL_NOT_FOUND = "That embedding model was not found for this provider."
-SIZE_RULE = "The embedding size does not match this source. Change the dimension in Settings and rebuild."
-SIZE = "The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild."
+SIZE_RULE = "The embedding model does not match this source. Switch back to the original model, or rebuild the source in Settings."
+SIZE = "The embedding model does not match this source: it gives 3072 values but the source expects 1536. Switch back to the original model, or rebuild the source in Settings."
 
 
 class TestReasonWordings(unittest.TestCase):
@@ -44,11 +44,11 @@ class TestReasonWordings(unittest.TestCase):
 
 	def test_api_key_wordings(self):
 		for raw in ("API key not valid. Please pass a valid key.", "error: API_KEY_INVALID"):
-			self.assertEqual(friendly_reason(raw), "Invalid API key or credentials.", raw)
+			self.assertEqual(friendly_reason(raw), "The API key was rejected. Check it in the AI provider settings.", raw)
 
 	def test_rate_limit_wordings(self):
 		for raw in ("RESOURCE_EXHAUSTED", "resource exhausted", "You exceeded your current quota"):
-			self.assertIn("Rate limited", friendly_reason(raw), raw)
+			self.assertIn("limiting requests", friendly_reason(raw), raw)
 
 	def test_dimension_wordings(self):
 		for raw in ("vector size mismatch", "index expects 1536 dimensions", "AssertionError", "wrong dimension"):

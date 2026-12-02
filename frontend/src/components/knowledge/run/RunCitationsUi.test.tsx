@@ -65,7 +65,7 @@ describe('citations UI mutation gaps', () => {
     const cs = [c(1, { cited: true }), c(2, { cited: false }), c(3, { cited: false }), c(4, { cited: false })];
     render(<SourcesDrawer open onOpenChange={() => {}} citations={cs} />);
     const group = screen.getByTestId('also-retrieved') as HTMLDetailsElement;
-    expect(within(group).getByText('Also retrieved (3)')).toBeInTheDocument();
+    expect(within(group).getByText('Also found (3)')).toBeInTheDocument();
     expect(screen.getAllByText('doc-1.pdf')).toHaveLength(1);
     expect(within(group).queryByText('doc-1.pdf')).toBeNull();
     expect(screen.getAllByText('doc-2.pdf')).toHaveLength(1);

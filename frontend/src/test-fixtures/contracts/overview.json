@@ -42,7 +42,7 @@
 			{
 				"label": "Vec",
 				"pill": "Not working",
-				"reason": "Invalid API key or credentials.",
+				"reason": "The API key was rejected. Check it in the AI provider settings.",
 				"source": "KS-vec"
 			}
 		],

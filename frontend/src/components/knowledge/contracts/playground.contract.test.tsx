@@ -40,8 +40,8 @@ describe('playground payload (backend playground_search -> PlaygroundResponse)',
 
   it('the TS SourceStat type declares every per-source key the backend sends (DEFECT if not)', () => {
     const declared = ['source', 'hits', 'skipped', 'latency_ms', 'mode_applied', 'mode_note', 'score_kind', 'suggested_min_score', 'supported_modes'];
-    // knowledge_type, kept and error are backend extras the UI never reads.
-    const extra = undeclaredKeys(run.stats.per_source[0] as unknown as Record<string, unknown>, [...declared, 'knowledge_type', 'kept', 'error']);
+    // knowledge_type, kept, error and metric (zvec, L16) are backend extras the UI never reads.
+    const extra = undeclaredKeys(run.stats.per_source[0] as unknown as Record<string, unknown>, [...declared, 'knowledge_type', 'kept', 'error', 'metric']);
     expect(extra).toEqual([]);
   });
 

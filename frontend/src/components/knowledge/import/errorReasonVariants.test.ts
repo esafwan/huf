@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { errorReason, MODEL_NOT_FOUND_REASON } from './ingestionLabels';
 
-const KEY = 'Invalid API key or credentials.';
-const SIZE = 'The embedding size does not match this source. Change the dimension in Settings and rebuild.';
+const KEY = 'The API key was rejected. Check it in the AI provider settings.';
+const SIZE = 'The embedding model does not match this source. Switch back to the original model, or rebuild the source in Settings.';
 
 describe('errorReason wording variants', () => {
   it.each([
@@ -24,7 +24,7 @@ describe('errorReason wording variants', () => {
   });
 
   it('maps quota wording to rate limited', () => {
-    expect(errorReason('You exceeded your current quota')).toContain('Rate limited');
+    expect(errorReason('You exceeded your current quota')).toContain('limiting requests');
   });
 
   it('maps vector-size wording to the size sentence', () => {
@@ -39,7 +39,7 @@ describe('errorReason wording variants', () => {
 
   it('keeps both sizes in a size mismatch', () => {
     expect(errorReason('The embedding size (768) does not match this source (1536). Change it.')).toBe(
-      'The embedding size (768) does not match this source (1536). Change the dimension in Settings and rebuild.',
+      'The embedding model does not match this source: it gives 768 values but the source expects 1536. Switch back to the original model, or rebuild the source in Settings.',
     );
   });
 });

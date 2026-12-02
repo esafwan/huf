@@ -8,7 +8,7 @@
 	],
 	"errors": [
 		{
-			"reason": "the search failed",
+			"reason": "something went wrong",
 			"source": "KS-pine"
 		}
 	],
@@ -76,13 +76,14 @@
 		"latency_ms": 7,
 		"min_score": 0.02,
 		"mode_requested": "hybrid",
-		"not_available": "Not available for this backend",
+		"not_available": "Not available for this source",
 		"per_source": [
 			{
 				"hits": 2,
 				"kept": 1,
 				"knowledge_type": "sqlite_hybrid",
 				"latency_ms": 7,
+				"metric": null,
 				"mode_applied": "hybrid",
 				"mode_note": null,
 				"score_kind": "rank_fusion",
@@ -106,13 +107,14 @@
 				"supported_modes": []
 			},
 			{
-				"error": "the search failed",
+				"error": "something went wrong",
 				"hits": 0,
 				"kept": 0,
 				"knowledge_type": "pinecone",
 				"latency_ms": 7,
+				"metric": null,
 				"mode_applied": "vector",
-				"mode_note": "Not available for this backend",
+				"mode_note": "Not available for this source",
 				"score_kind": "cosine",
 				"skipped": "error",
 				"source": "KS-pine",

@@ -272,8 +272,8 @@ class TestSearchHealthReasons(unittest.TestCase):
 		self.assertEqual(search_health.reason_for(ConnectionFailure("x")), search_health.UNREACHABLE)
 
 	def test_plain_texts(self):
-		self.assertEqual(search_health.UNREACHABLE, "the search store is unreachable")
-		self.assertEqual(search_health.FAILED, "the search failed")
+		self.assertEqual(search_health.UNREACHABLE, "the search server could not be reached")
+		self.assertEqual(search_health.FAILED, "something went wrong")
 
 
 class TestSearchHealthCounting(_FailureCase):
@@ -289,7 +289,7 @@ class TestSearchHealthCounting(_FailureCase):
 		self.assertTrue(self._record())
 		args = self.db.set_value.call_args.args
 		self.assertEqual(args[2]["status"], "Error")
-		self.assertIn("Search is failing", args[2]["error_message"])
+		self.assertIn("Search is not working", args[2]["error_message"])
 		self.db.commit.assert_called_once()
 		self.assertNotIn(search_health._key("S1"), self.cache.store)
 		self._record()  # the counter restarted: one failure is not a second flip
