@@ -23,7 +23,6 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from ..ingestion.embedding_usage import stored_error
 from ..bulk_api import enqueue_first_slice
 from ..bulk_runner import serialize_manifest
 from .file_checks import unusable_reason
