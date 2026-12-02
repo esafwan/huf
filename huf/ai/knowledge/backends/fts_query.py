@@ -18,7 +18,9 @@ def build_fts_query(query: str):
 	Only word characters survive, so quotes, parentheses and operators (AND OR NOT NEAR * ^ : -)
 	can never reach FTS5 syntax. Stopwords are dropped unless that would leave nothing.
 	"""
-	tokens = re.findall(r"\w+", query or "")
+	from huf.ai.knowledge.api.safe_input import MAX_QUERY_CHARS
+
+	tokens = re.findall(r"\w+", (query or "")[:MAX_QUERY_CHARS])
 	seen, terms = set(), []
 	for tok in tokens:
 		key = tok.lower()
