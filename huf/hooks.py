@@ -393,6 +393,9 @@ scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_lo
 # T03-PR6: optional OTLP span export (no-op unless Agent Settings.otel_enabled)
 scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")
 
+# T01-PR14: workspace snapshot retention
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")
+
 # Testing
 # -------
 
