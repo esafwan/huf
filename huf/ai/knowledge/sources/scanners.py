@@ -294,6 +294,16 @@ SCANNERS = {
 
 # --- Background job --------------------------------------------------------
 
+def scan_failure_reason(exc: Exception) -> str:
+	"""Plain sentence for a failed scan. Raw storage text names endpoints and paths, so it is never shown."""
+	from huf.ai.knowledge.library.external_errors import STORAGE_OTHER, storage_reason
+
+	if isinstance(exc, frappe.ValidationError):  # written for people (e.g. "That host is not allowed")
+		frappe.clear_messages()
+		return frappe.utils.strip_html(str(exc))[:300] or STORAGE_OTHER
+	return storage_reason(exc) or STORAGE_OTHER
+
+
 def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	"""Background job: scan the source, then hand the manifest to the runner."""
 	frappe.flags.huf_bulk_ingestion = True
@@ -308,8 +318,9 @@ def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	except Exception as exc:  # noqa: BLE001 -- any scan failure fails the header, not the worker
 		frappe.db.rollback()
 		ctx.cleanup_created_files()
-		_fail_scan(ingestion_name, str(exc))
-		return {"status": "failed", "error": str(exc)[:500]}
+		reason = scan_failure_reason(exc)
+		_fail_scan(ingestion_name, reason)
+		return {"status": "failed", "error": reason}
 	return finish_scan(ingestion_name, ctx.entries, ctx.truncated, created_files=ctx.created_files)
 
 
