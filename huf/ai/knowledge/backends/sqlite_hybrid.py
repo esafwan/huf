@@ -342,7 +342,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			fts_cte_sql = "SELECT 0 AS rowid, 0.0 AS bm25_score, 0 AS rnk WHERE 0"
 			params = [p for p in params if p != safe_fts_query]
 			if filter_clauses:
-				params = [json.dumps(query_embedding)] + filter_values + [top_k]
+				params = [json.dumps(query_embedding), *filter_values, top_k]
 
 		# Reciprocal Rank Fusion (RRF) Implementation
 		# Use LEFT JOIN + UNION to emulate FULL OUTER JOIN (compatible with SQLite < 3.39)
