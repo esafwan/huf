@@ -148,7 +148,7 @@ class TestPlaygroundAndTestSearch(_SearchCase):
 			with self.assertRaises(frappe.ValidationError) as cm:
 				ks.test_search("S1", "q")
 		self.assertIn("could not be searched", str(cm.exception))
-		self.assertIn("unreachable", str(cm.exception))
+		self.assertIn("could not be reached", str(cm.exception))
 
 	def test_test_search_empty_ok_when_no_error(self):
 		self.backend = _Up
