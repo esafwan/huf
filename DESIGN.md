@@ -263,6 +263,7 @@ Reading order, top to bottom: **head → status sentence → toolbar (ask + filt
 - One bordered `--panel` with a quiet column header (`Name · Origin · Status · Added`) — a ledger (§6.6), not cards.
 - Row: `[TypeGlyph + title (+ reason line) | origin (mono, --steel-soft, truncated) | status pill | relative time | OverflowMenu]`. Below `md` the row collapses to title (+origin under it) and status + menu.
 - **Status** uses the sentence-case `Badge` `pill-*` family: Ready → `pill-success`, Adding… → `pill-info`, Needs attention → `pill-warning`, Skipped → `pill-neutral`, Failed → `pill-danger`.
+- On a run's Knowledge card the same family marks passages: *cited* → `pill-success`, *Not cited* → `pill-neutral`, a skipped source → `pill-warning`.
 - **Reason line**: a problem row explains itself in one plain sentence under the title, with its own fix link ("This PDF is password protected. Retry").
 - **Adding state** (`adding`): row arrives with the §8 **drop-in**, title in `--steel`, `aria-busy`. Arriving rows sort to the top.
 - Hover → `--paper-deep`. Title is a button when the row opens a detail sheet.
@@ -297,7 +298,7 @@ Reading order, top to bottom: **head → status sentence → toolbar (ask + filt
 #### 6.10.12 Linked-items popover (`LinkedListPopover`)
 - For a count of things linked to this resource that people want to see without leaving the page (*Used by 2 agents ▾*). The trigger is a link-weight `Button` with a chevron, usually inside the status sentence or a row.
 - Popover (`w-72`): optional heading (*Agents using this*), up to ~8 visible rows (scrolls after), each = optional icon + label + optional mono meta (*3 calls today*); a row with `href` navigates, with `onSelect` acts, with neither is static. Empty state says what linking would do (*No agent uses this yet.*). Optional footer action after a separator (*Manage access*), `--signal-ink`.
-- Built from `Popover`, `Button` (ghost / link, `asChild` for anchors) and `Separator` — no raw buttons. Esc and outside click close; focus returns to the trigger.
+- Built from `Popover`, `Button` (ghost / link, `asChild` for anchors) and `Separator` — no raw buttons. Esc and outside click close; focus returns to the trigger. `Dialog`, `Sheet` and `Drawer` do the same when controlled (no Radix trigger): they remember the focused element on open and restore it on close (`useRestoreFocus`).
 
 #### 6.10.11 Motion and states summary
 | Pattern | Motion | Live region |
