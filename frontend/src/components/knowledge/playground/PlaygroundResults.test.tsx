@@ -45,4 +45,11 @@ describe('PlaygroundResults', () => {
     render(<PlaygroundResults {...base} minScore={null} error="boom" run={null} />);
     expect(screen.getByRole('alert')).toHaveTextContent('boom');
   });
+
+  it('says the source could not be searched instead of showing the empty state', () => {
+    const run = { ...response([], []), errors: [{ source: 'KS', reason: 'the search store is unreachable' }] };
+    render(<PlaygroundResults {...base} minScore={null} run={run} />);
+    expect(screen.getByTestId('search-error')).toHaveTextContent('This source could not be searched (the search store is unreachable). Nothing matched.');
+    expect(screen.queryByTestId('no-results')).toBeNull();
+  });
 });
