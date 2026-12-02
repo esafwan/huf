@@ -142,8 +142,15 @@ class TestKnowledgeSourceSizeWiring(unittest.TestCase):
 		)
 		db = MagicMock()
 		db.get_value.side_effect = lambda dt, n, f: old[f]
-		with patch.object(frappe.local, "db", db, create=True), patch("frappe.msgprint") as mp:
-			KnowledgeSource._warn_if_embedding_changed(doc)
+		# Swap frappe.local.db by hand: patch.object on the werkzeug Local deletes ``db`` on exit
+		# (it is not in the instance __dict__), which unbinds the site for every later test.
+		saved = getattr(frappe.local, "db", None)
+		frappe.local.db = db
+		try:
+			with patch("frappe.msgprint") as mp:
+				KnowledgeSource._warn_if_embedding_changed(doc)
+		finally:
+			frappe.local.db = saved
 		return mp
 
 	def test_size_change_warns_to_rebuild(self):
