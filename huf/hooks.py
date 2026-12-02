@@ -390,6 +390,9 @@ scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
 # <<< H-W5-05
 
+# T03-PR6: optional OTLP span export (no-op unless Agent Settings.otel_enabled)
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")
+
 # Testing
 # -------
 
