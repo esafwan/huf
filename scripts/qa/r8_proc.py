@@ -59,8 +59,8 @@ def graphs():
 	obj = {"type": "object", "properties": {"priorities": {"type": "array", "items": {"type": "string"}}}, "required": ["priorities"]}
 	# foreach: one qa_list_todos call per priority
 	nodes = [
-		node("each", "foreach", {"items": {"$from": "input.priorities"}, "item_var": "prio", "body": ["by_prio"], "max_iterations": 3, "on_item_error": "fail", "collect": {"$from": "by_prio.result"}}, "done"),
-		node("by_prio", "tool.call", {"tool_id": "qa_list_todos", "input": {"filters": {"priority": {"$from": "prio"}}, "fields": ["description", "priority"], "limit": 5}}),
+		node("each", "foreach", {"items": {"$from": "input.priorities"}, "body": ["by_prio"], "max_iterations": 3, "on_item_error": "fail", "collect": {"$from": "by_prio.result"}}, "done"),
+		node("by_prio", "tool.call", {"tool_id": "qa_list_todos", "input": {"filters": {"priority": {"$from": "foreach.item"}}, "fields": ["description", "priority"], "limit": 5}}),
 		node("done", "output", {"value": {"groups": {"$from": "each"}}}),
 	]
 	p = make_proc("r8_foreach", "R8 foreach", nodes, obj)
