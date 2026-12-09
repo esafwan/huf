@@ -387,6 +387,24 @@
                 },
                 "approved": {
                   "type": "boolean"
+                },
+                "on_compensate": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "tool_id"
+                  ],
+                  "properties": {
+                    "tool_id": {
+                      "$ref": "#/$defs/ToolId"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/$defs/Value"
+                      }
+                    }
+                  }
                 }
               }
             }
