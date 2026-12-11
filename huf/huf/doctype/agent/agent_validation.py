@@ -45,3 +45,9 @@ def validate_max_upload_size(self):
             _("Max Upload Size (MB) cannot be negative."),
             title=_("Invalid Upload Size"),
         )
+
+
+def validate_agent_limits(self):
+    """Run the voice-config and upload-size checks."""
+    validate_voice_config(self)
+    validate_max_upload_size(self)
