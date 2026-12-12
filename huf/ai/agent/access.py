@@ -91,8 +91,9 @@ def assert_agent_allows_chat(agent_doc) -> None:
 
 	The streaming (SSE) path has always enforced this; the REST chat endpoints
 	call it too so the two transports behave the same. ``run_agent_sync``
-	itself is deliberately not gated: headless agents (flows, gateways,
-	automation) run through it with ``allow_chat`` off.
+	is gated only for a direct HTTP call by a user (``assert_http_run_allows_chat``):
+	headless agents (flows, gateways, automation) run through it in-process
+	with ``allow_chat`` off.
 	"""
 	if not agent_allows_chat(agent_doc):
 		frappe.throw(
@@ -101,6 +102,22 @@ def assert_agent_allows_chat(agent_doc) -> None:
 			),
 			frappe.ValidationError,
 		)
+
+
+def has_agent_run_capability(user, agent_doc) -> bool:
+	"""Whether ``user`` holds the capability needed to run ``agent_doc``.
+
+	``agent.use`` runs any agent the user can access. ``chat.use`` alone is enough
+	for an agent that is enabled for chat (``allow_chat``), which is what a chat-only
+	role needs. This is only the capability half: callers still apply
+	``assert_agent_access`` (agent permission/sharing rules) and, on the chat
+	endpoints, ``assert_agent_allows_chat``. Guests are decided by the caller.
+	"""
+	from huf.permissions import has_capability
+
+	if has_capability(user, "agent.use"):
+		return True
+	return agent_allows_chat(agent_doc) and has_capability(user, "chat.use")
 
 
 @dataclass
@@ -195,9 +212,7 @@ def resolve_run_identity_and_authorize(
 			)
 			return RunIdentityResult(run_as_user=user, authorized=False, reason=reason)
 
-		from huf.permissions import has_capability
-
-		if user != "Guest" and not has_capability(user, "agent.use"):
+		if user != "Guest" and not has_agent_run_capability(user, agent_doc):
 			return RunIdentityResult(
 				run_as_user=user,
 				authorized=False,
@@ -265,3 +280,33 @@ def resolve_run_identity_and_authorize(
 		fallback_applied=True,
 		fallback_reason=fallback_reason,
 	)
+
+
+_WHITELISTED_RUN_CMDS = {"huf.ai.agent.integration.run_agent_sync"}
+
+
+def is_direct_http_call(*cmds: str) -> bool:
+	"""True when the current request is an HTTP call straight to one of ``cmds``.
+
+	Internal Python callers (flows, gateways, schedulers, other endpoints that
+	call the function in-process) are not direct calls: ``form_dict.cmd`` then
+	names the outer endpoint or is absent.
+	"""
+	if not getattr(frappe.local, "request", None):
+		return False
+	cmd = (frappe.form_dict or {}).get("cmd") or ""
+	if not cmd:
+		path = getattr(frappe.local.request, "path", "") or ""
+		cmd = path.rsplit("/api/method/", 1)[-1] if "/api/method/" in path else ""
+	return cmd in (cmds or _WHITELISTED_RUN_CMDS)
+
+
+def assert_http_run_allows_chat(agent_doc) -> None:
+	"""Gate ``allow_chat`` for the whitelisted ``run_agent_sync`` HTTP endpoint (B-10b).
+
+	Only applies to a direct HTTP call by a non-system user; headless in-process
+	callers stay ungated.
+	"""
+	if frappe.session.user == "Administrator" or not is_direct_http_call():
+		return
+	assert_agent_allows_chat(agent_doc)

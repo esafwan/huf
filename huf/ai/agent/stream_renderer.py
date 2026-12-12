@@ -142,6 +142,26 @@ class AgentStreamRenderer(BaseRenderer):
 				},
 			)
 
+		# B-15: same rule as the REST endpoints. A model equal to the agent's
+		# (or the one inherited by the conversation) is not an override.
+		if frappe.session.user == "Guest":
+			provider = None
+			model = None
+		else:
+			from huf.ai.agent.integration import is_model_override_allowed
+
+			_cid = None if _get_param("create_new") else (_get_param("conversation_id") or _get_param("conversation"))
+			_inherited = bool(
+				model
+				and _cid
+				and frappe.db.get_value("Agent Conversation", _cid, ["model", "owner"], as_dict=True)
+				== {"model": model, "owner": frappe.session.user}
+			)
+			if not _inherited and not is_model_override_allowed(
+				agent_doc, provider, model, user=frappe.session.user
+			):
+				return self._sse_error_response("Model override not allowed for this agent")
+
 		if not model:
 			model = agent_doc.model
 		# If a model override was supplied but no explicit provider, resolve
@@ -177,6 +197,14 @@ class AgentStreamRenderer(BaseRenderer):
 		desktop_executor_id = _get_param("desktop_executor_id")
 		desktop_lease_secret = _get_param("desktop_lease_secret")
 		files = body.get("files")
+		# Optional, new conversations only: tools_enabled=0/false starts the chat with
+		# tools off. Absent = unchanged (on). Read raw because _get_param drops 0.
+		_te = frappe.form_dict.get("tools_enabled")
+		if _te is None:
+			_te = body.get("tools_enabled")
+		tools_enabled = not (
+			create_new and _te is not None and str(_te).strip().lower() in ("0", "false", "no", "off", "")
+		)
 
 		create_new = bool(create_new)
 		skip_user_message = bool(skip_user_message)
@@ -233,6 +261,7 @@ class AgentStreamRenderer(BaseRenderer):
 					client_idempotency_key=_get_param("client_idempotency_key"),
 					desktop_executor_id=desktop_executor_id,
 					desktop_lease_secret=desktop_lease_secret,
+					tools_enabled=tools_enabled,
 				)
 				
 				# Convert async generator to sync. While a chunk is pending (e.g. a Huf Desktop
