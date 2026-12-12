@@ -769,8 +769,11 @@ _PRICE_LIST_LABELS = {
     "models_dev": "models.dev",
     "provider_reported": "Provider reported",
 }
+# Sources the batch factor never applies to.
+_NO_BATCH_SOURCES = ("local_no_pricing", "unknown", "provider_reported")
 # Sources a negotiated discount never applies to (unless the provider-reported flag is on).
-_NO_DISCOUNT_SOURCES = ("local_no_pricing", "unknown", "provider_reported")
+# A custom price is the user's net/negotiated price, so provider discounts are not applied on top.
+_NO_DISCOUNT_SOURCES = _NO_BATCH_SOURCES + ("custom",)
 
 
 def describe_resolution_path(
@@ -867,7 +870,9 @@ def _apply_negotiated_rates(rule_rates: dict, list_rates: dict, **tokens):
     return cost, effective
 
 
-def _apply_discount(result: CostResult, model_name: str, batch_factor: float, **tokens) -> None:
+def _apply_discount(
+    result: CostResult, model_name: str, batch_factor: float, priced_on=None, **tokens
+) -> None:
     """Replace ``result.cost`` with the net cost and fill ``result.discount``."""
     result.discount = {"applied": False}
     if result.cost is None:
@@ -881,7 +886,9 @@ def _apply_discount(result: CostResult, model_name: str, batch_factor: float, **
         return
     from huf.ai import discounts
 
-    rule = discounts.resolve_discount(provider, model_name, datetime.now(timezone.utc).date())
+    rule = discounts.resolve_discount(
+        provider, model_name, priced_on or datetime.now(timezone.utc).date()
+    )
     if not isinstance(rule, dict):
         return
     if result.source in _NO_DISCOUNT_SOURCES and not (
@@ -925,12 +932,16 @@ def calculate_cost_detailed(
     provider_cost: float | None = None,
     litellm_model: str | None = None,
     batch_factor: float = 1.0,
+    priced_on=None,
 ) -> CostResult:
     """Price one call: list price, then ``batch_factor``, then any negotiated discount.
 
+    ``priced_on`` (date, datetime or ISO string) selects the discount rule by validity window;
+    it defaults to today (UTC). Batch pricing passes the job creation date.
+
     ``cost`` is the net amount; ``list_cost`` the amount before the discount (after the
-    batch factor). Discounts never apply to local/unknown prices, nor to provider-reported
-    costs unless the AI Provider opts in. See ``_calculate_list_cost_detailed`` for source order.
+    batch factor). Discounts never apply to local/unknown or custom prices, nor to
+    provider-reported costs unless the AI Provider opts in. See ``_calculate_list_cost_detailed`` for source order.
     """
     result = _calculate_list_cost_detailed(
         model_name,
@@ -943,13 +954,14 @@ def calculate_cost_detailed(
         litellm_model=litellm_model,
     )
     try:
-        if batch_factor != 1.0 and result.cost is not None and result.source not in _NO_DISCOUNT_SOURCES:
+        if batch_factor != 1.0 and result.cost is not None and result.source not in _NO_BATCH_SOURCES:
             result.cost = round(result.cost * batch_factor, 10)
         _attach_provenance(result, model_name)
         _apply_discount(
             result,
             model_name,
             batch_factor,
+            priced_on=priced_on,
             input_tokens=int(input_tokens or 0),
             output_tokens=int(output_tokens or 0),
             cached_tokens=int(cached_tokens or 0),
