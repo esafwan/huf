@@ -43,10 +43,15 @@ Usage:
   # to tell unpriced apart from free.)
 """
 
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import frappe
+
+# Per-thread scratch: the price metadata the last list-price lookup already fetched, so
+# provenance does not fetch it a second time.
+_calc_ctx = threading.local()
 
 # Redis TTL for cached pricing data (seconds)
 _PRICING_CACHE_TTL = 600  # 10 minutes
@@ -463,13 +468,19 @@ class CostResult:
     )
     pricing_version: str | None = None
     note: str | None = None
+    # Provenance and discount (filled by calculate_cost_detailed).
+    list_cost: float | None = None  # cost before any negotiated discount (after batch factor)
+    discount: dict | None = None  # {"applied": bool, ...}
+    price_list: str | None = None
+    price_list_synced_at: str | None = None
+    resolution_path: str | None = None
 
 
 def _empty_rates():
     return {"input": None, "output": None, "cache_read": None, "cache_write": None}
 
 
-def calculate_cost_detailed(
+def _calculate_list_cost_detailed(
     model_name: str,
     input_tokens: int,
     output_tokens: int,
@@ -479,7 +490,7 @@ def calculate_cost_detailed(
     provider_cost: float | None = None,
     litellm_model: str | None = None,
 ) -> CostResult:
-    """Price one call and report where the number came from.
+    """Price one call at list price and report where the number came from.
 
     Priority: provider_reported > custom > price list > local_no_pricing > unknown.
     The price list follows the AI Model's Price Source: LiteLLM (LiteLLM only),
@@ -494,6 +505,7 @@ def calculate_cost_detailed(
     cache_creation_tokens = int(cache_creation_tokens or 0)
     errors: list[str] = []
     clean_steps = 0
+    _calc_ctx.meta = None
 
     # 1. Provider-reported cost
     try:
@@ -556,6 +568,7 @@ def calculate_cost_detailed(
         modelsdev_meta = price_sync.get_modelsdev_meta()
     except Exception as e:
         errors.append(f"models_dev: {e!s}")
+    _calc_ctx.meta = (price_source, sync_meta, modelsdev_meta)
     order = price_list_order(
         price_source, bool(sync_meta.get("fresh")), bool(modelsdev_meta.get("fresh"))
     )
@@ -749,6 +762,208 @@ def calculate_cost_detailed(
     )
 
 
+_PRICE_LIST_LABELS = {
+    "custom": "Custom",
+    "genai_prices": "genai-prices",
+    "litellm": "LiteLLM",
+    "models_dev": "models.dev",
+    "provider_reported": "Provider reported",
+}
+# Sources a negotiated discount never applies to (unless the provider-reported flag is on).
+_NO_DISCOUNT_SOURCES = ("local_no_pricing", "unknown", "provider_reported")
+
+
+def describe_resolution_path(
+    price_source: str, source: str, genai_fresh: bool = False, modelsdev_fresh: bool = False
+) -> str:
+    """Human-readable "how was this price chosen", shared by runs and the price panel."""
+    if source == "provider_reported":
+        return "Provider-reported cost"
+    if source == "custom":
+        return "Custom price" if price_source == "Custom" else f"{price_source} -> custom price set on model"
+    if source in ("local_no_pricing", "unknown", "none"):
+        return f"{price_source} -> " + ("local model, no price" if source == "local_no_pricing" else "no price found")
+    label = _PRICE_LIST_LABELS.get(source, source)
+    if price_source == "Automatic":
+        if source == "genai_prices":
+            return f"Automatic -> {label} (fresh)"
+        notes = []
+        if not genai_fresh:
+            notes.append("genai-prices stale or missing")
+        elif source != "genai_prices":
+            notes.append("not in genai-prices")
+        return f"Automatic -> {label}" + (f" ({'; '.join(notes)})" if notes else "")
+    return f"Price Source {price_source} -> {label}"
+
+
+def _price_list_synced_at(source: str, sync_meta: dict, modelsdev_meta: dict) -> str | None:
+    if source == "genai_prices":
+        return sync_meta.get("last_synced_at") or None
+    if source == "models_dev":
+        return modelsdev_meta.get("last_synced_at") or None
+    return None
+
+
+def _attach_provenance(result: CostResult, model_name: str) -> None:
+    sync_meta: dict = {}
+    modelsdev_meta: dict = {}
+    price_source = "Automatic"
+    try:
+        ctx = getattr(_calc_ctx, "meta", None)
+        if ctx:
+            price_source, sync_meta, modelsdev_meta = ctx
+        elif result.source not in ("provider_reported", "custom"):
+            price_source = get_model_price_meta(model_name).get("price_source") or "Automatic"
+            from huf.ai import price_sync
+
+            sync_meta = price_sync.get_sync_meta() or {}
+            modelsdev_meta = price_sync.get_modelsdev_meta() or {}
+        else:
+            price_source = get_model_price_meta(model_name).get("price_source") or "Automatic"
+    except Exception:
+        pass
+    if not isinstance(price_source, str):
+        price_source = "Automatic"
+    if not isinstance(sync_meta, dict):
+        sync_meta = {}
+    if not isinstance(modelsdev_meta, dict):
+        modelsdev_meta = {}
+    result.price_list = _PRICE_LIST_LABELS.get(result.source)
+    synced = _price_list_synced_at(result.source, sync_meta, modelsdev_meta)
+    result.price_list_synced_at = str(synced) if synced else None
+    result.resolution_path = describe_resolution_path(
+        price_source, result.source, bool(sync_meta.get("fresh")), bool(modelsdev_meta.get("fresh"))
+    )
+
+
+def _apply_negotiated_rates(rule_rates: dict, list_rates: dict, **tokens):
+    """Cost with negotiated rates; blank negotiated rates fall back to the list rate."""
+    list_rates = list_rates or {}
+    input_rate = rule_rates.get("input") if rule_rates.get("input") is not None else list_rates.get("input")
+    output_rate = rule_rates.get("output") if rule_rates.get("output") is not None else list_rates.get("output")
+    if input_rate is None or output_rate is None:
+        return None, None
+    read = rule_rates.get("cache_read")
+    if read is None:
+        read = list_rates.get("cache_read")
+    write = rule_rates.get("cache_write")
+    if write is None:
+        write = list_rates.get("cache_write")
+    effective = {
+        "input": input_rate,
+        "output": output_rate,
+        "cache_read": read if read is not None else input_rate,
+        "cache_write": write if write is not None else input_rate,
+    }
+    cost = _calculate_from_custom_pricing(
+        {
+            "input_cost_per_1m_tokens": effective["input"],
+            "output_cost_per_1m_tokens": effective["output"],
+            "cached_input_cost_per_1m_tokens": effective["cache_read"],
+            "cached_input_write_cost_per_1m_tokens": effective["cache_write"],
+        },
+        **tokens,
+    )
+    return cost, effective
+
+
+def _apply_discount(result: CostResult, model_name: str, batch_factor: float, **tokens) -> None:
+    """Replace ``result.cost`` with the net cost and fill ``result.discount``."""
+    result.discount = {"applied": False}
+    if result.cost is None:
+        return
+    result.list_cost = result.cost
+    if result.source == "unknown":
+        return
+    meta = get_model_price_meta(model_name)
+    provider = meta.get("provider") if isinstance(meta, dict) else None
+    if not isinstance(provider, str):
+        return
+    from huf.ai import discounts
+
+    rule = discounts.resolve_discount(provider, model_name, datetime.now(timezone.utc).date())
+    if not isinstance(rule, dict):
+        return
+    if result.source in _NO_DISCOUNT_SOURCES and not (
+        result.source == "provider_reported" and rule.get("apply_to_provider_reported")
+    ):
+        return
+    list_cost = result.cost
+    if rule["type"] == "percent":
+        pct = float(rule.get("percent") or 0)
+        if pct <= 0:
+            return
+        net = round(list_cost * (1 - pct / 100.0), 10)
+        block = {"percent": pct}
+    else:
+        if result.source == "provider_reported":
+            return  # rates cannot be re-applied to an amount the provider already priced
+        net, effective = _apply_negotiated_rates(rule.get("rates") or {}, result.rates, **tokens)
+        if net is None:
+            return
+        net = round(net * batch_factor, 10)
+        block = {"rates": effective}
+    result.cost = net
+    result.discount = {
+        "applied": True,
+        "type": rule["type"],
+        **block,
+        "rule_ref": rule.get("rule_ref"),
+        "level": rule.get("level"),
+        "list_cost": list_cost,
+        "net_cost": net,
+    }
+
+
+def calculate_cost_detailed(
+    model_name: str,
+    input_tokens: int,
+    output_tokens: int,
+    cached_tokens: int = 0,
+    cache_creation_tokens: int = 0,
+    litellm_response=None,
+    provider_cost: float | None = None,
+    litellm_model: str | None = None,
+    batch_factor: float = 1.0,
+) -> CostResult:
+    """Price one call: list price, then ``batch_factor``, then any negotiated discount.
+
+    ``cost`` is the net amount; ``list_cost`` the amount before the discount (after the
+    batch factor). Discounts never apply to local/unknown prices, nor to provider-reported
+    costs unless the AI Provider opts in. See ``_calculate_list_cost_detailed`` for source order.
+    """
+    result = _calculate_list_cost_detailed(
+        model_name,
+        input_tokens,
+        output_tokens,
+        cached_tokens=cached_tokens,
+        cache_creation_tokens=cache_creation_tokens,
+        litellm_response=litellm_response,
+        provider_cost=provider_cost,
+        litellm_model=litellm_model,
+    )
+    try:
+        if batch_factor != 1.0 and result.cost is not None and result.source not in _NO_DISCOUNT_SOURCES:
+            result.cost = round(result.cost * batch_factor, 10)
+        _attach_provenance(result, model_name)
+        _apply_discount(
+            result,
+            model_name,
+            batch_factor,
+            input_tokens=int(input_tokens or 0),
+            output_tokens=int(output_tokens or 0),
+            cached_tokens=int(cached_tokens or 0),
+            cache_creation_tokens=int(cache_creation_tokens or 0),
+        )
+    except Exception as e:  # a discount problem must never lose the list price
+        _log_cost_error("Cost Calculator Discount", model_name, e)
+        if result.discount is None:
+            result.discount = {"applied": False}
+        if result.list_cost is None:
+            result.list_cost = result.cost
+    return result
+
+
 def _log_cost_error(title: str, model_name: str, exc: Exception):
     try:
         frappe.log_error(title=title, message=f"Cost step failed for '{model_name}': {exc!s}")
@@ -794,6 +1009,8 @@ def build_pricing_snapshot(
     rounds: list | None = None,
 ) -> dict:
     """JSON-able record of how a run was priced (stored on Agent Run)."""
+    discount = result.discount if result.discount is not None else {"applied": False}
+    list_cost = result.list_cost if result.list_cost is not None else result.cost
     return {
         "schema_version": 1,
         "source": result.source,
@@ -806,6 +1023,11 @@ def build_pricing_snapshot(
             "output": int(output_tokens or 0),
         },
         "pricing_version": result.pricing_version,
+        "price_list": result.price_list,
+        "price_list_synced_at": result.price_list_synced_at,
+        "resolution_path": result.resolution_path,
+        "list_cost": list_cost,
+        "discount": discount,
         "priced_at": datetime.now(timezone.utc).isoformat(),
         "rounds": rounds
         if rounds is not None
@@ -857,12 +1079,38 @@ class CostAccumulator:
             status = "calculated"
         ref = priced[0] if priced else (self.results[0] if self.results else CostResult(None, status="unavailable"))
         rates = ref.rates if source != "mixed" else _empty_rates()
+        list_cost = (
+            round(sum((r.list_cost if r.list_cost is not None else r.cost) for r in priced), 10)
+            if priced
+            else None
+        )
+        applied = [r for r in priced if (r.discount or {}).get("applied")]
+        if applied:
+            first = applied[0].discount
+            discount = {
+                "applied": True,
+                "type": first.get("type") if len({r.discount.get("type") for r in applied}) == 1 else "mixed",
+                "rule_ref": first.get("rule_ref"),
+                "level": first.get("level"),
+                "list_cost": list_cost,
+                "net_cost": cost,
+            }
+            for key in ("percent", "rates"):
+                if key in first and len(applied) == 1:
+                    discount[key] = first[key]
+        else:
+            discount = {"applied": False}
         summary = CostResult(
             cost=cost,
             source=source,
             status=status,
             rates=rates,
             pricing_version=ref.pricing_version,
+            list_cost=list_cost,
+            discount=discount,
+            price_list=ref.price_list if source != "mixed" else None,
+            price_list_synced_at=ref.price_list_synced_at if source != "mixed" else None,
+            resolution_path=ref.resolution_path if source != "mixed" else "Mixed sources",
         )
         rounds = [
             {"source": r.source, "cost": r.cost}
