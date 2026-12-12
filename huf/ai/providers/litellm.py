@@ -730,6 +730,12 @@ def _format_conversation_history(conversation_history: list) -> list:
     return formatted
 
 
+_ATTACHMENT_NOT_ACCESSIBLE_NOTE = (
+    "[Note: an attached image could not be read because you do not have access to it. "
+    "Tell the user the attachment was not accessible.]"
+)
+
+
 def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
     """Embed a local Frappe file as a base64 data URI for multimodal LLM calls.
 
@@ -759,6 +765,9 @@ def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
         with open(file_path, "rb") as f:
             encoded = base64.b64encode(f.read()).decode("utf-8")
         return {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}}
+    except frappe.PermissionError:
+        logger.warning("Image attachment not readable by the run user; not embedded")
+        return {"type": "text", "text": _ATTACHMENT_NOT_ACCESSIBLE_NOTE}
     except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"Validation/Operation warning: {e!s}")
     except Exception as e:  # boundary exception handler: external provider/tool boundary
@@ -2861,7 +2870,11 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
                                             if tool_call_doc:
                                                 tc_doc = frappe.get_doc("Agent Tool Call", tool_call_doc)
-                                                tc_doc.status = "Completed"
+                                                if _tool_result_failed(result_content):
+                                                    tc_doc.status = "Failed"
+                                                    tc_doc.error_message = _tool_result_error_text(result_content)
+                                                else:
+                                                    tc_doc.status = "Completed"
                                                 # JSON field: store valid JSON (dict)
                                                 if isinstance(result_content, (dict, list)):
                                                     tc_doc.tool_result = result_content

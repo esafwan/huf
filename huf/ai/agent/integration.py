@@ -61,6 +61,53 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
+def conversation_tools_enabled(conversation_id) -> bool:
+    """Whether tools may be used in this conversation (``Agent Conversation.tools_enabled``).
+
+    A missing conversation or an unset value (rows from before the field existed) means on.
+    """
+    if not conversation_id:
+        return True
+    value = frappe.db.get_value("Agent Conversation", conversation_id, "tools_enabled")
+    return value is None or bool(value)
+
+
+def model_override_requested(agent_doc, provider=None, model=None) -> bool:
+    """True when ``provider``/``model`` ask for something other than the agent's configured model.
+
+    Omitting a value, or passing the agent's own value, is not an override. In
+    particular a caller that sends only ``model`` (no provider) with the agent's
+    own model is not overriding anything.
+    """
+    model_differs = bool(model) and model != agent_doc.model
+    provider_differs = bool(provider) and provider != agent_doc.provider
+    return model_differs or provider_differs
+
+
+def is_model_override_allowed(agent_doc, provider=None, model=None, user=None) -> bool:
+    """Whether ``user`` may run ``agent_doc`` with this provider/model (ST-09.10).
+
+    An empty allow-list means "only the agent's configured model is accepted":
+    anything else needs the ``agent.model.override`` capability. A model that is
+    on the agent's allow-list (matched on model, and on provider when one is
+    given) is open to every user.
+    """
+    if not model_override_requested(agent_doc, provider, model):
+        return True
+
+    effective_model = model or agent_doc.model
+    rows = frappe.get_all(
+        "Agent Allowed Model",
+        filters={"parent": agent_doc.name},
+        fields=["provider", "model"],
+    )
+    for row in rows:
+        if row.model == effective_model and (not provider or row.provider == provider):
+            return True
+
+    return bool(has_capability(user or frappe.session.user, "agent.model.override"))
+
+
 def _resolve_effective_model(agent_doc, model=None, provider=None):
     """Resolve the effective provider and model for an agent run.
 
@@ -211,6 +258,12 @@ class AgentManager:
         """Create SDK Tools from existing functions, skills, and MCP servers."""
         self.tools=[]
         self.tool_sources = {}
+
+        # Per-conversation "tools off": the run is plain chat. Nothing callable is built
+        # (agent tools, MCP, skills, knowledge, ask_user, desktop/client-side tools), so the
+        # provider request carries no tools and none can be called.
+        if not conversation_tools_enabled(self.conversation_id):
+            return
 
         try:
             from huf.ai.sdk_tools import create_agent_tools
@@ -881,6 +934,14 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 doc_id = existing_queued[0]
                 doc = frappe.get_doc("Agent Tool Call", doc_id)
 
+                if not error and result is not None:
+                    # A tool that raised comes back as an "Error executing tool ..." string
+                    # (or an error payload); record it as Failed, not Completed.
+                    from huf.ai.providers.litellm import _tool_result_error_text, _tool_result_failed
+
+                    if _tool_result_failed(result):
+                        error = _tool_result_error_text(result)
+
                 update_data = {}
 
                 if result is not None:
@@ -1544,6 +1605,11 @@ def run_agent_sync(
             frappe.ValidationError,
         )
 
+    # B-10b: a direct HTTP call by a user honours allow_chat; in-process callers do not.
+    from huf.ai.agent.access import assert_http_run_allows_chat
+
+    assert_http_run_allows_chat(agent_doc)
+
     identity = resolve_run_identity_and_authorize(
         agent_doc,
         TRIGGER_DIRECT_API,
@@ -1558,30 +1624,11 @@ def run_agent_sync(
         model = None
 
     # Check model override permissions (ST-09.10)
-    if model or provider:
-        allowed_set = {
-            (row.provider, row.model)
-            for row in frappe.get_all(
-                "Agent Allowed Model",
-                filters={"parent": agent_doc.name},
-                fields=["provider", "model"],
-            )
-        }
-        # Semantics are explicit, not inferred from emptiness: an empty
-        # allow-list means "only the agent's configured model is accepted" —
-        # ANY override, including one that would otherwise be a no-op
-        # (matching the agent's own model), is rejected unless the caller
-        # holds agent.model.override. Reviewer item 13: the original
-        # `if agent.allowed_models and not allowed` skipped the check
-        # entirely whenever the list was empty — the default state of every
-        # agent — which is the exact unguarded behavior F-21 reports.
-        override_requested = (provider, model) != (agent_doc.provider, agent_doc.model)
-        if override_requested and (provider, model) not in allowed_set:
-            if not has_capability(frappe.session.user, "agent.model.override"):
-                frappe.throw(
-                    _("Model override not allowed for this agent"),
-                    frappe.PermissionError,
-                )
+    if not is_model_override_allowed(agent_doc, provider, model, user=frappe.session.user):
+        frappe.throw(
+            _("Model override not allowed for this agent"),
+            frappe.PermissionError,
+        )
 
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
