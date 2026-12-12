@@ -2,15 +2,20 @@ import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } fr
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { getConversationMessages, createAgentRunFeedback, getConversation, hostFromConversation, type ChatMessage } from "@/services/chatApi";
+import { ArrowDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ErrorState } from '@/components/ui/resource-state';
+import { Skeleton } from '@/components/ui/skeleton';
 
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
 import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
-import { ChatMessage as ChatMessageComponent } from './ChatMessage';
+import { ChatMessage as ChatMessageComponent, RunningLine } from './ChatMessage';
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
 import { useFrontendToolCall } from './realtime/useFrontendToolCall';
 import { useToolConfirmations } from './confirmation/useToolConfirmations';
+import { extractConfirmationOutcomes, resolveConfirmations } from './confirmation/confirmationHistory';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { ColdStartHero, StarterPromptGrid } from './EmptyChatState';
 import { OutputsCard } from './OutputsCard';
@@ -25,18 +30,48 @@ import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
 import { lastUserText } from './composer/inputGuards';
 import { useCancelledRuns } from './composer/cancelledRuns';
+import { useFailedRuns } from './failedRuns';
+import {
+    countUserOccurrences,
+    hideRegeneratedTurns,
+    loadRegeneratedTurns,
+    markRegenerated,
+    saveRegeneratedTurns,
+    type RegeneratedTurns,
+} from './regeneratedTurns';
 import {
     dispatchConversationTitleUpdated,
     useConversationTitlePostSuccessFallback,
 } from './useConversationTitleFallback';
 import {
     filterMessagesForConversation,
+    groupTurnRows,
     hasStaleConversationItems,
     mergeConversationItemsIntoMessages,
     upsertAgentMessageFromSocket,
     upsertAgentRunStatusFromSocket,
     upsertToolUpdateFromSocket,
 } from './chatMessageList.mappers';
+
+/** Placeholder rows while history loads; announced to assistive tech as a status. */
+function MessagesSkeleton() {
+    return (
+        <div role="status" aria-live="polite" aria-label="Loading messages" className="flex flex-col gap-6 py-6" data-testid="messages-skeleton">
+            <span className="sr-only">Loading messages</span>
+            <Skeleton className="ml-auto h-9 w-2/5" />
+            <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="h-4 w-3/5" />
+                <Skeleton className="h-4 w-2/5" />
+            </div>
+            <Skeleton className="ml-auto h-9 w-1/3" />
+            <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+            </div>
+        </div>
+    );
+}
 
 interface ChatMessageListProps {
     chatId?: string | null;
@@ -168,6 +203,7 @@ export function ChatMessageList({
         sentinelRef,
         error: messagesError,
         appendItems: appendConversationItems,
+        reset,
     } = useInfiniteScroll<
         { limit?: number; start?: number },
         ChatMessage
@@ -257,17 +293,7 @@ export function ChatMessageList({
 
     // Polling fallback: a missed socket event would otherwise leave pending
     // bubbles stuck on Queued/Started forever.
-    useRunStatusPolling(messages, setMessages, chatId);
-
-    // Show error toast when there's an error loading messages
-    useEffect(() => {
-        if (messagesError && chatId) {
-            toast.error('Failed to load messages', {
-                description: messagesError.message || 'An error occurred while fetching messages. Please try again.',
-                duration: 5000,
-            });
-        }
-    }, [messagesError, chatId]);
+    const { stalledRuns, checkStatus } = useRunStatusPolling(messages, setMessages, chatId);
 
     const previousChatIdRef = useRef<string | null>(chatId);
 
@@ -348,9 +374,34 @@ export function ChatMessageList({
         }
     }, [chatId]);
 
-    const shownMessages = useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore);
+    const allShownMessages = useFailedRuns(
+        chatId,
+        conversationItemsForChat,
+        useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore)
+    );
 
-    const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
+    // Regenerate / Retry re-sends the last user text, which the backend stores as another
+    // user message. Those duplicates stay out of the transcript (live and after reload).
+    const [regenerated, setRegenerated] = useState<RegeneratedTurns>(() => loadRegeneratedTurns(chatId));
+    useEffect(() => {
+        setRegenerated(loadRegeneratedTurns(chatId));
+    }, [chatId]);
+    const regeneratedHidden = useMemo(
+        () => hideRegeneratedTurns(allShownMessages, regenerated),
+        [allShownMessages, regenerated]
+    );
+    // The `confirmation_result` follow-ups are bookkeeping for the model, not chat messages:
+    // they leave the transcript and decide the state of their approval card (live and after reload).
+    const { messages: shownMessages, outcomes: confirmationOutcomes } = useMemo(
+        () => extractConfirmationOutcomes(regeneratedHidden),
+        [regeneratedHidden]
+    );
+    const resolvedConfirmations = useMemo(
+        () => resolveConfirmations(shownMessages, confirmationOutcomes, confirmations),
+        [shownMessages, confirmationOutcomes, confirmations]
+    );
+
+    const { scrollContainerRef, scrollToBottomAfterPaint, showJumpToBottom, jumpToBottom } = useChatScrollToBottom({
         chatId,
         initialLoading,
         messages: shownMessages,
@@ -360,10 +411,10 @@ export function ChatMessageList({
         async (
             feedbackType: 'Thumbs Up' | 'Thumbs Down',
             options?: { agentMessageId?: string; comments?: string }
-        ) => {
+        ): Promise<boolean> => {
             if (!agentName) {
                 toast.error('Select an agent before submitting feedback');
-                return;
+                return false;
             }
 
             try {
@@ -375,22 +426,41 @@ export function ChatMessageList({
                     agent_message: options?.agentMessageId,
                 });
                 toast.success('Thanks for the feedback!');
+                return true;
             } catch (error) {
                 console.error(error);
+                toast.error('Could not send feedback. Please try again.');
+                return false;
             }
         },
         [agentName, chatId]
     );
 
-    // Regenerate/retry: re-runs a prior user turn through the same send path
-    // as ChatInput (StarterPromptGrid uses the same imperative handle). This
-    // always appends a new user + assistant turn rather than mutating or
-    // removing the original messages — there's no endpoint to edit/replace
-    // history in place, and silently discarding a message the user might
-    // still want to see would be unsafe.
+    // Regenerate/retry: the backend has no "re-run the last turn" endpoint, so the prior user
+    // text goes through the same send path as ChatInput and is stored as one more user
+    // message. That duplicate bubble is recorded and hidden (see regeneratedTurns.ts); the
+    // new answer follows the previous one.
+    const allShownRef = useRef(allShownMessages);
+    allShownRef.current = allShownMessages;
     const handleRegenerate = useCallback((userContent: string) => {
+        const occurrence = countUserOccurrences(allShownRef.current, userContent);
+        setRegenerated((prev) => {
+            const next = markRegenerated(prev, userContent, occurrence);
+            saveRegeneratedTurns(chatId, next);
+            return next;
+        });
         chatInputRef.current?.send(userContent);
-    }, []);
+    }, [chatId]);
+
+    // The latest finished answer keeps its action row visible (others reveal on hover/focus).
+    const lastAnswerIndex = (() => {
+        for (let i = shownMessages.length - 1; i >= 0; i--) {
+            const m = shownMessages[i];
+            if (m.from === 'assistant' && m.kind !== 'Tool Result' && !m.error && !!m.versions[0]?.content?.trim()) return i;
+            if (m.from === 'user') return -1;
+        }
+        return -1;
+    })();
 
     // Don't show loading state if we already have messages (e.g., during transition)
     const shouldShowLoading = initialLoading && shownMessages.length === 0;
@@ -398,7 +468,15 @@ export function ChatMessageList({
 
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-            <div className="flex-1 overflow-y-auto min-h-0" ref={scrollContainerRef}>
+            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+                className="flex-1 overflow-y-auto min-h-0 focus-visible:outline-none"
+                ref={scrollContainerRef}
+                role="log"
+                aria-label="Conversation"
+                aria-live="off"
+                tabIndex={0}
+            >
                 <div className={cn(
                     "flex justify-center",
                     artifactPaneOpen ? "py-[18px]" : (isColdStart ? "py-7" : "py-5")
@@ -409,16 +487,13 @@ export function ChatMessageList({
                     isColdStart && "flex flex-col"
                 )}>
                     {shouldShowLoading ? (
-                        <div className="flex items-center justify-center py-20">
-                            <p className="text-sm text-muted-foreground">Loading messages...</p>
-                        </div>
-                    ) : messagesError && !initialLoading ? (
-                        <div className="flex items-center justify-center py-20">
-                            <div className="text-center">
-                                <p className="text-sm text-destructive mb-2">Failed to load messages</p>
-                                <p className="text-xs text-muted-foreground">{messagesError.message || 'An error occurred while fetching messages.'}</p>
-                            </div>
-                        </div>
+                        <MessagesSkeleton />
+                    ) : messagesError && !initialLoading && shownMessages.length === 0 ? (
+                        <ErrorState
+                            title="Couldn't load this conversation"
+                            error="Check your connection and try again."
+                            onRetry={() => void reset()}
+                        />
                     ) : isColdStart ? (
                         <div className="w-full max-w-chat-measure flex flex-col gap-[14px]">
                             <ColdStartHero
@@ -438,11 +513,13 @@ export function ChatMessageList({
                                 <div ref={sentinelRef} className="h-2 w-full opacity-0" aria-hidden="true" />
                             )}
                             {loadingMore && (
-                                <div className="text-xs text-muted-foreground text-center py-2">
+                                <div role="status" className="text-xs text-muted-foreground text-center py-2">
                                     Loading previous messages...
                                 </div>
                             )}
-                            {shownMessages.map((message, index) => {
+                            {groupTurnRows(shownMessages).map((group) => {
+                              const rows = group.map((index) => {
+                                const message = shownMessages[index];
                                 let precedingUserMessage: string | undefined;
                                 if (message.from === 'assistant') {
                                     for (let i = index - 1; i >= 0; i--) {
@@ -457,6 +534,7 @@ export function ChatMessageList({
                                         key={message.key}
                                         message={message}
                                         agentModel={agentModel ?? undefined}
+                                        showActionsAtRest={index === lastAnswerIndex}
                                         showToolExecutionDetails={showToolExecutionDetails}
                                         status={status}
                                         loadingType={loadingType}
@@ -465,11 +543,22 @@ export function ChatMessageList({
                                         precedingUserMessage={precedingUserMessage}
                                         onRegenerate={handleRegenerate}
                                         onSendText={(text) => chatInputRef.current?.send(text)}
-                                        confirmationOverrides={confirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
+                                        stillRunning={stalledRuns.has(message.key)}
+                                        onCheckStatus={() => void checkStatus(message.key)}
+                                        confirmationOverrides={resolvedConfirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
+                              });
+                              // Tool activity renders inside its answer, not as a detached row.
+                              return rows.length === 1 ? rows[0] : (
+                                  <div key={`group-${shownMessages[group[0]].key}`} className="flex flex-col gap-2">
+                                      {rows}
+                                  </div>
+                              );
                             })}
-                            <PendingConfirmationCards confirmations={confirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
+                            {(status === 'submitted' || status === 'streaming') &&
+                                shownMessages[shownMessages.length - 1]?.from === 'user' && <RunningLine />}
+                            <PendingConfirmationCards confirmations={resolvedConfirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (
                                 <OutputsCard
                                     artifacts={artifacts}
@@ -481,6 +570,21 @@ export function ChatMessageList({
                     )}
                 </div>
                 </div>
+            </div>
+            {showJumpToBottom && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-paper shadow-sm"
+                    onClick={jumpToBottom}
+                    aria-label="Jump to latest message"
+                    title="Jump to latest message"
+                    data-testid="jump-to-bottom"
+                >
+                    <ArrowDown className="size-4" />
+                </Button>
+            )}
             </div>
             <div className="max-w-4xl mx-auto w-full shrink-0">
             <ChatInput
