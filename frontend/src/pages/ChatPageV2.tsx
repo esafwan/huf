@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { ChatShellFrame } from "@/components/chat/rail/ChatShellFrame";
 import ChatWindow from "@/components/chat/ChatWindowV2";
 import { ArtifactPreviewPane } from "@/components/chat/artifacts/ArtifactPreviewPane";
@@ -7,8 +7,24 @@ import { useArtifactPane } from "@/components/chat/useArtifactPane";
 import { useConversationArtifacts } from "@/components/chat/useConversationArtifacts";
 import { useChatSocket, type OpenArtifactPaneEvent } from "@/hooks/useChatSocket";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useKeyboardShortcut } from "@/lib/shortcuts/useKeyboardShortcut";
 import { ConversationAnalyticsPane } from "@/components/chat/analytics/ConversationAnalyticsPane";
 import { useConversationAnalyticsPane } from "@/components/chat/analytics/useConversationAnalyticsPane";
+import { useConversationGate } from "@/components/chat/shell/useConversationGate";
+import { isInactiveStatus } from "@/components/chat/shell/conversationGate";
+import { ConversationNotFound } from "@/components/chat/shell/ConversationNotFound";
+import { InactiveConversationBanner } from "@/components/chat/shell/InactiveConversationBanner";
+import {
+    clearLastConversation,
+    readLastConversation,
+    readRailCollapsed,
+    shouldRestoreLastConversation,
+    writeLastConversation,
+    writeRailCollapsed,
+} from "@/components/chat/shell/shellPrefs";
+import { ProviderKeyNotice } from "@/components/chat/shell/ProviderKeyNotice";
+import { useProviderKeyState } from "@/components/chat/shell/useProviderKeyState";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
 export { ChatPage };
@@ -21,8 +37,18 @@ function ChatPage() {
     const [searchParams] = useSearchParams();
 
     const isMobile = useIsMobile();
-    const [sidebarOpen, setSidebarOpen] = useState(true);
-    const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
+    const isMobileRef = useRef(isMobile);
+    isMobileRef.current = isMobile;
+    const { gate, reload: reloadGate } = useConversationGate(chatId);
+    const providerKeyMissing = useProviderKeyState(chatId, searchParams.get("agent"));
+    const [sidebarOpen, setSidebarOpen] = useState(() => !readRailCollapsed());
+    // Only the desktop choice is remembered; the mobile drawer always starts closed.
+    const toggleSidebar = useCallback(() => {
+        setSidebarOpen((prev) => {
+            if (!isMobileRef.current) writeRailCollapsed(prev);
+            return !prev;
+        });
+    }, []);
     const artifactPane = useArtifactPane();
     const analyticsPane = useConversationAnalyticsPane();
     // Which of the two right-pane tenants is currently on screen. Both can be
@@ -39,7 +65,6 @@ function ChatPage() {
     // triggered server-side instead of by the user.
     const handleOpenArtifactPane = useCallback(
         async (event: OpenArtifactPaneEvent) => {
-            if (isMobile) return;
             if (event.conversation_id !== chatId) return;
 
             const known = conversationArtifacts.find((a) => a.name === event.artifact_id);
@@ -56,7 +81,7 @@ function ChatPage() {
                 artifactPane.open({ name: found.name, title: found.title, artifact_type: found.artifact_type });
             }
         },
-        [isMobile, chatId, conversationArtifacts, refetchArtifacts, artifactPane.open]
+        [chatId, conversationArtifacts, refetchArtifacts, artifactPane.open]
     );
 
     useChatSocket({
@@ -66,8 +91,26 @@ function ChatPage() {
 
     // Auto-close sidebar on mobile, auto-open on desktop
     useEffect(() => {
-        setSidebarOpen(!isMobile);
+        setSidebarOpen(isMobile ? false : !readRailCollapsed());
     }, [isMobile]);
+
+    // Bare /chat returns to the last conversation instead of a blank chat (V1-13b).
+    const location = useLocation();
+    useEffect(() => {
+        const last = readLastConversation();
+        if (shouldRestoreLastConversation(routeChatId, location.search, last)) {
+            navigate(`/chat/${last}`, { replace: true });
+        }
+    }, [routeChatId, location.search, navigate]);
+
+    // Remember the open conversation; forget one that no longer opens.
+    useEffect(() => {
+        if (!chatId) return;
+        if (gate.kind === 'ok' && !isInactiveStatus(gate.status)) writeLastConversation(chatId);
+        else if (gate.kind === 'notfound' || (gate.kind === 'ok' && isInactiveStatus(gate.status))) {
+            clearLastConversation(chatId);
+        }
+    }, [chatId, gate]);
 
     // Close sidebar on mobile when a conversation is selected
     useEffect(() => {
@@ -154,8 +197,50 @@ function ChatPage() {
               : artifactAvailable
                 ? "artifact"
                 : "analytics";
-    const rightPaneVisible = !isMobile && (artifactAvailable || analyticsAvailable);
+    const rightPaneVisible = artifactAvailable || analyticsAvailable;
+    // Full viewport width when the pane is a mobile sheet.
+    const paneWidth = isMobile && typeof window !== "undefined" ? window.innerWidth : artifactPane.width;
     const showRightPaneTabs = artifactAvailable && analyticsAvailable;
+
+    // "/" focuses the composer when focus is not already in a field (V4-15).
+    // ChatInput's imperative handle only exposes send(), so the textarea is
+    // found in the DOM (placeholder / data attribute). L-COMPOSER: adding
+    // data-chat-composer to that textarea would make this lookup robust.
+    useKeyboardShortcut(
+        { key: "/", mod: false, alt: false },
+        () => {
+            if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"]')) return;
+            const composer = document.querySelector<HTMLTextAreaElement>(
+                'textarea[data-chat-composer], textarea[placeholder^="Write a message"]'
+            );
+            if (composer && !composer.disabled && composer.offsetParent !== null) composer.focus();
+        },
+        { alwaysAllowKeys: [] }
+    );
+
+    // On mobile the pane is a full-screen sheet: trap focus inside it and
+    // hand focus back to whatever opened it (chip / header toggle) on close.
+    const sheetRef = useRef<HTMLDivElement>(null);
+    useDialogFocus(isMobile && rightPaneVisible, sheetRef);
+
+    // Esc closes the right pane, unless a menu/dialog/popover has it or focus is in a field.
+    // The mobile sheet is itself role=dialog, so it is excluded from the check.
+    useKeyboardShortcut(
+        { key: "Escape" },
+        (event) => {
+            if (event.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
+            // An inline artifact card in fullscreen (owned by ArtifactRenderer) takes Esc first.
+            const exitFullscreen = document.querySelector<HTMLElement>('button[aria-label="Exit fullscreen"]');
+            if (exitFullscreen) {
+                exitFullscreen.click();
+                return;
+            }
+            if (artifactPane.isOpen) artifactPane.close();
+            if (analyticsPane.isOpen) analyticsPane.close();
+        },
+        { enabled: rightPaneVisible, alwaysAllowKeys: [] }
+    );
 
     // The artifact/analytics pane renders as a third column, a sibling of
     // the rail and the chat window - passed to ChatShellFrame as `rightPane`
@@ -169,19 +254,29 @@ function ChatPage() {
             onToggleSidebar={toggleSidebar}
             rightPane={
                 rightPaneVisible ? (
-                    <div className="flex h-full flex-col">
+                    <div
+                        ref={sheetRef}
+                        className={
+                            isMobile
+                                ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] [&>div]:max-w-full"
+                                : "flex h-full flex-col"
+                        }
+                        {...(isMobile
+                            ? { role: "dialog", "aria-modal": true, "aria-label": "Artifact preview", "data-pane-sheet": "" }
+                            : {})}
+                    >
                         {showRightPaneTabs && (
                             <RightPaneTabStrip
                                 active={effectiveVisiblePane}
                                 onSelect={setVisibleRightPane}
-                                width={artifactPane.width}
+                                width={paneWidth}
                             />
                         )}
                         {effectiveVisiblePane === "artifact" ? (
                             <ArtifactPreviewPane
                                 artifact={artifactPane.currentArtifact}
                                 onClose={artifactPane.close}
-                                width={artifactPane.width}
+                                width={paneWidth}
                                 onWidthChange={artifactPane.setWidth}
                                 artifacts={conversationArtifacts}
                                 onSelectArtifact={artifactPane.open}
@@ -190,7 +285,7 @@ function ChatPage() {
                             <ConversationAnalyticsPane
                                 conversationId={chatId}
                                 onClose={analyticsPane.close}
-                                width={artifactPane.width}
+                                width={paneWidth}
                                 onWidthChange={artifactPane.setWidth}
                             />
                         )}
@@ -198,24 +293,38 @@ function ChatPage() {
                 ) : null
             }
         >
-            <ChatWindow
-                chatId={chatId}
-                onConversationCreated={handleConversationCreated}
-                onToggleSidebar={isMobile ? toggleSidebar : undefined}
-                railCollapsed={!sidebarOpen}
-                onExpandRail={toggleSidebar}
-                artifactPaneOpen={artifactAvailable}
-                onToggleArtifactPane={
-                    !isMobile && (artifactAvailable || conversationArtifacts.length > 0)
-                        ? handleToggleArtifactPane
-                        : undefined
-                }
-                artifacts={conversationArtifacts}
-                onOpenArtifact={artifactPane.open}
-                activeArtifactName={artifactPane.currentArtifact?.name}
-                analyticsPaneOpen={analyticsAvailable}
-                onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
-            />
+            {gate.kind === "notfound" || gate.kind === "error" ? (
+                <ConversationNotFound variant={gate.kind} onRetry={reloadGate} />
+            ) : (
+                <div className="flex h-full flex-col">
+                    {providerKeyMissing !== null && (
+                        <ProviderKeyNotice provider={providerKeyMissing || null} className="mx-4 mt-3 flex-none" />
+                    )}
+                    {chatId && gate.kind === "ok" && isInactiveStatus(gate.status) && (
+                        <InactiveConversationBanner conversationId={chatId} status={gate.status} />
+                    )}
+                    <div className="min-h-0 flex-1">
+                <ChatWindow
+                    chatId={chatId}
+                    onConversationCreated={handleConversationCreated}
+                    onToggleSidebar={isMobile ? toggleSidebar : undefined}
+                    railCollapsed={!sidebarOpen}
+                    onExpandRail={toggleSidebar}
+                    artifactPaneOpen={artifactAvailable}
+                    onToggleArtifactPane={
+                        artifactAvailable || conversationArtifacts.length > 0
+                            ? handleToggleArtifactPane
+                            : undefined
+                    }
+                    artifacts={conversationArtifacts}
+                    onOpenArtifact={artifactPane.open}
+                    activeArtifactName={artifactPane.currentArtifact?.name}
+                    analyticsPaneOpen={analyticsAvailable}
+                    onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
+                />
+                    </div>
+                </div>
+            )}
         </ChatShellFrame>
     );
 }

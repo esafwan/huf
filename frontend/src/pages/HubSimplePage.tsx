@@ -11,6 +11,8 @@ import { SlashCommandMenu } from '@/components/hub/SlashCommandMenu';
 import { Button } from '@/components/ui/button';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
+import { isMissingProviderKeyError, providerNameFromError } from '@/components/chat/shell/providerKey';
+import { HUB_PROVIDER_KEY_SENTINEL } from '@/components/hub/hubSentinels';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -48,6 +50,25 @@ const STARTER_PROMPTS: Record<string, StarterPrompt[]> = {
   ],
 };
 
+const LAST_HUB_CONVERSATION_KEY = 'huf-hub-last-conversation';
+
+function readLastHubConversation(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_HUB_CONVERSATION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastHubConversation(id: string | undefined) {
+  try {
+    if (id) window.localStorage.setItem(LAST_HUB_CONVERSATION_KEY, id);
+    else window.localStorage.removeItem(LAST_HUB_CONVERSATION_KEY);
+  } catch {
+    // storage unavailable: the transcript just won't survive a reload
+  }
+}
+
 export default function HubSimplePage() {
   const navigate = useNavigate();
   const { hufRole } = usePermissions();
@@ -80,6 +101,19 @@ export default function HubSimplePage() {
     update();
     window.addEventListener('storage', update);
     return () => window.removeEventListener('storage', update);
+  }, []);
+
+  // Keep the open Hub conversation across reloads; restore it on mount.
+  const restoreIdRef = useRef<string | null>(readLastHubConversation());
+  useEffect(() => {
+    if (conversationId) writeLastHubConversation(conversationId);
+  }, [conversationId]);
+
+  useEffect(() => {
+    const last = restoreIdRef.current;
+    if (!last) return;
+    handleLoadConversation(last).catch(() => writeLastHubConversation(undefined));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Detect slash commands
@@ -117,9 +151,14 @@ export default function HubSimplePage() {
     setMessages(prev => [...prev, { role: 'assistant', content: '', _key: assistantKey }]);
     setIsStreaming(true);
 
+    // A missing provider key can arrive as streamed/returned text or as a thrown error;
+    // either way it becomes the actionable key notice, never the raw credential message.
     const updateAssistantContent = (content: string) => {
+      const next = isMissingProviderKeyError(content)
+        ? `${HUB_PROVIDER_KEY_SENTINEL}${providerNameFromError(content) ?? ''}`
+        : content;
       setMessages(prev => prev.map((m) =>
-        m._key === assistantKey ? { ...m, content } : m
+        m._key === assistantKey ? { ...m, content: next } : m
       ));
     };
 
@@ -140,8 +179,12 @@ export default function HubSimplePage() {
         message.run?.conversation_id ?? message.conversation_id ?? '';
       if (!useStream) updateAssistantContent(responseText);
       setConversationId(newConvId || undefined);
-    } catch {
-      updateAssistantContent("Hub Orchestrator agent is not configured yet. Go to Agents to set one up.");
+    } catch (error) {
+      updateAssistantContent(
+        isMissingProviderKeyError(error)
+          ? (error as Error).message
+          : "Hub Orchestrator agent is not configured yet. Go to Agents to set one up."
+      );
     } finally {
       setIsStreaming(false);
     }
@@ -196,6 +239,7 @@ export default function HubSimplePage() {
   };
 
   const handleNewChat = () => {
+    writeLastHubConversation(undefined);
     setMessages([]);
     setInputValue('');
     setShowSlashMenu(false);
@@ -206,6 +250,7 @@ export default function HubSimplePage() {
   // the conversation — conversationId is preserved so the chat stays
   // resumable via the HubRecentChats flyout.
   const handleGoHome = () => {
+    writeLastHubConversation(undefined);
     setMessages([]);
     setInputValue('');
     setShowSlashMenu(false);
@@ -241,7 +286,7 @@ export default function HubSimplePage() {
       )}
       {/* Main Content — sidebar, header and user avatar are provided by
           UnifiedLayout/AppSidebar so the Hub matches the rest of the app. */}
-      <main className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
         {/* Chat toolbar — new chat / resume a recent conversation */}
         <div className="absolute top-3 left-4 z-10 flex items-center gap-1">
           <SidebarTrigger className="text-steel hover:text-ink" />
@@ -288,6 +333,7 @@ export default function HubSimplePage() {
                       disabled={!inputValue.trim()}
                       variant="ghost"
                       size="icon-sm"
+                      aria-label="Send message"
                       className="absolute right-3 bottom-3 rounded-md bg-ink text-paper disabled:bg-paper-deep disabled:text-steel-soft hover:bg-signal hover:text-paper"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -343,7 +389,7 @@ export default function HubSimplePage() {
             </motion.div>
           )}
         </AnimatePresence>
-      </main>
+      </div>
     </div>
   );
 }

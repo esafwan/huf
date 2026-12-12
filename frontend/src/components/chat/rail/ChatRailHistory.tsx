@@ -8,13 +8,10 @@ import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
 import ConversationTitle, { type ConversationTitleRef } from '../ConversationTitle';
 import ConversationMenu from '../ConversationMenu';
+import { partitionRailChats } from './railLists';
 import { DesktopHostBadge } from '../desktop/DesktopHostBadge';
-
-const UNTITLED_CONVERSATION_TITLE = 'Untitled Chat';
-
-function isUntitledConversationTitle(title: string): boolean {
-  return !title || title === UNTITLED_CONVERSATION_TITLE;
-}
+import { isPlaceholderTitle } from '../shell/placeholderTitle';
+import { usePlaceholderSnippet } from '../shell/usePlaceholderSnippet';
 
 export interface ChatRailHistoryProps {
   selectedChatId: string | null;
@@ -25,8 +22,6 @@ export interface ChatRailHistoryProps {
    * project-scoped variant. Omit for the global/unscoped rail.
    */
   project?: string;
-  /** When set, scopes Recents to conversations belonging to this agent. */
-  agent?: string;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -35,6 +30,8 @@ export interface ChatRailHistoryProps {
   /** Fired after a conversation is pinned/unpinned from a row's menu, so the
    * caller (ChatRail) can refetch the Pinned section for this scope. */
   onPinChange?: (conversationId: string, isPinned: boolean) => void;
+  /** Fired after a row's menu archives / trashes / restores / deletes a conversation. */
+  onStatusChange?: (conversationId: string, status: string) => void;
 }
 
 interface ConversationRowProps {
@@ -47,6 +44,7 @@ interface ConversationRowProps {
   animatingConversationId?: string | null;
   onProjectChange?: (conversationId: string, project: string | null) => void;
   onPinChange?: (conversationId: string, isPinned: boolean) => void;
+  onStatusChange?: (conversationId: string, status: string) => void;
 }
 
 function ConversationRow({
@@ -59,8 +57,12 @@ function ConversationRow({
   animatingConversationId,
   onProjectChange,
   onPinChange,
+  onStatusChange,
 }: ConversationRowProps) {
   const RowIcon = chat.isVoice ? Mic : MessageSquare;
+  const snippet = usePlaceholderSnippet(chat.id, chat.title);
+  const placeholder = isPlaceholderTitle(chat.title);
+  const label = placeholder ? snippet ?? 'New chat' : chat.title;
   return (
     <ConversationMenu
       conversationId={chat.id}
@@ -70,6 +72,7 @@ function ConversationRow({
       onFork={() => onFork(chat.id, chat.title, chat.agent)}
       onProjectChange={onProjectChange}
       onPinChange={onPinChange}
+      onStatusChange={onStatusChange}
     >
       <Link
         to={`/chat/${chat.id}`}
@@ -87,8 +90,28 @@ function ConversationRow({
             e.stopPropagation();
           }
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'F2') {
+            e.preventDefault();
+            titleRefs.current.get(chat.id)?.activateInput();
+            return;
+          }
+          // Keyboard route to the row menu (ContextMenu key / Shift+F10).
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault();
+            const rect = e.currentTarget.getBoundingClientRect();
+            e.currentTarget.dispatchEvent(
+              new MouseEvent('contextmenu', {
+                bubbles: true,
+                cancelable: true,
+                clientX: rect.left + 24,
+                clientY: rect.bottom - 4,
+              })
+            );
+          }
+        }}
         className={cn(
-          'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-[13px] transition-colors',
+          'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'
         )}
       >
@@ -102,11 +125,17 @@ function ConversationRow({
             else titleRefs.current.delete(chat.id);
           }}
           variant="recents_list"
-          value={chat.title}
+          value={label}
+          tabStop={false}
           conversationId={chat.id}
           animate={animatingConversationId === chat.id}
-          className={cn('min-w-0 flex-1 truncate', isUntitledConversationTitle(chat.title) && 'italic text-steel-soft')}
+          className={cn('min-w-0 flex-1 truncate', placeholder && !snippet && 'italic text-steel-soft')}
         />
+        {chat.agent && (
+          <span className="max-w-[72px] flex-none truncate text-micro text-steel-soft" title={chat.agent}>
+            {chat.agent}
+          </span>
+        )}
         {chat.host && <DesktopHostBadge host={chat.host} compact className="flex-none" />}
       </Link>
     </ConversationMenu>
@@ -130,7 +159,7 @@ function SectionHeader({ label, expanded, onToggle, className }: SectionHeaderPr
       onClick={onToggle}
       aria-expanded={expanded}
       className={cn(
-        'flex h-6 flex-none items-center gap-1 rounded-chat-row px-2 text-[11px] text-steel-soft transition-colors hover:text-ink',
+        'flex h-6 flex-none items-center gap-1 rounded-chat-row px-2 text-meta text-steel-soft transition-colors hover:text-ink',
         className
       )}
     >
@@ -144,13 +173,13 @@ export function ChatRailHistory({
   selectedChatId,
   pinnedChats = [],
   project,
-  agent,
   onRename,
   onFork,
   titleRefs,
   animatingConversationId,
   onAddItemReady,
   onPinChange,
+  onStatusChange,
 }: ChatRailHistoryProps) {
   const {
     chats,
@@ -162,7 +191,7 @@ export function ChatRailHistory({
     scrollRef,
     addItem,
     refresh,
-  } = useChatList({ refreshOnRouteChange: false, project, agent });
+  } = useChatList({ refreshOnRouteChange: false, project });
 
   // A12: a conversation moved in/out of a Project (via ConversationMenu)
   // may enter or leave this list's scope - re-fetch from the first page
@@ -178,6 +207,19 @@ export function ChatRailHistory({
     refresh();
     onPinChange?.(conversationId, isPinned);
   };
+
+  // Archived / trashed / restored rows leave (or re-enter) Recents and Pinned.
+  const handleStatusChange = (conversationId: string, status: string) => {
+    refresh();
+    onStatusChange?.(conversationId, status);
+  };
+
+  // Status changes made from the header menu / restore banner.
+  useEffect(() => {
+    const onStatus = () => refresh();
+    window.addEventListener('huf:conversation-status-changed', onStatus);
+    return () => window.removeEventListener('huf:conversation-status-changed', onStatus);
+  }, [refresh]);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -211,19 +253,28 @@ export function ChatRailHistory({
   );
 
   // A conversation shown under Pinned must not also appear under Recents.
-  const visiblePinned = useMemo(
-    () => (agent ? pinnedChats.filter((chat) => chat.agent === agent) : pinnedChats),
-    [agent, pinnedChats]
+  const { pinned: visiblePinned, recents: recentChats } = useMemo(
+    () => partitionRailChats(chats, pinnedChats),
+    [chats, pinnedChats]
   );
   const hasPinned = visiblePinned.length > 0;
-  const pinnedIds = useMemo(() => new Set(visiblePinned.map((chat) => chat.id)), [visiblePinned]);
-  const recentChats = useMemo(
-    () => chats.filter((chat) => !pinnedIds.has(chat.id) && (!agent || chat.agent === agent)),
-    [agent, chats, pinnedIds]
-  );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden px-2"
+      onKeyDown={(event) => {
+        // One tab stop per row; Up/Down walk between rows.
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const target = event.target as HTMLElement;
+        if (!target.matches('a[href^="/chat/"]')) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('a[href^="/chat/"]'));
+        const next = rows[rows.indexOf(target as HTMLAnchorElement) + (event.key === 'ArrowDown' ? 1 : -1)];
+        if (next) {
+          event.preventDefault();
+          next.focus();
+        }
+      }}
+    >
       {hasPinned && (
         <>
           <SectionHeader
@@ -244,6 +295,7 @@ export function ChatRailHistory({
                 animatingConversationId={animatingConversationId}
                 onProjectChange={handleProjectChange}
                 onPinChange={handlePinChange}
+                onStatusChange={handleStatusChange}
               />
             ))}
         </>
@@ -259,7 +311,16 @@ export function ChatRailHistory({
       {recentsExpanded && (
         <div ref={scrollContainerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto" id="chat-rail-scroll">
           {error ? (
-            <div className="px-2 text-[13px] text-destructive">Could not load conversations</div>
+            <div role="alert" className="flex flex-col items-start gap-1.5 px-2 text-chat-ui text-destructive">
+              <span>Could not load conversations</span>
+              <button
+                type="button"
+                onClick={() => refresh()}
+                className="rounded-chat-row px-1 text-chat-ui text-ink underline underline-offset-2 hover:bg-chat-row-hover"
+              >
+                Retry
+              </button>
+            </div>
           ) : initialLoading ? (
             Array.from({ length: 6 }).map((_, i) => (
               <div key={`chat-rail-skel-${i}`} className="flex h-chat-row items-center px-2">
@@ -267,7 +328,7 @@ export function ChatRailHistory({
               </div>
             ))
           ) : recentChats.length === 0 ? (
-            <div className="px-2 text-[13px] text-steel-soft">No conversations yet</div>
+            <div className="px-2 text-chat-ui text-steel-soft">No conversations yet</div>
           ) : (
             <>
               {recentChats.map((chat) => (
@@ -282,11 +343,12 @@ export function ChatRailHistory({
                   animatingConversationId={animatingConversationId}
                   onProjectChange={handleProjectChange}
                   onPinChange={handlePinChange}
+                  onStatusChange={handleStatusChange}
                 />
               ))}
               {hasMore && <div ref={sentinelRef} className="h-2 w-full opacity-0" aria-hidden="true" />}
               {loadingMore && (
-                <div className="px-2 text-[11px] text-steel-soft">Loading more…</div>
+                <div className="px-2 text-meta text-steel-soft">Loading more…</div>
               )}
             </>
           )}

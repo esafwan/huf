@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
     ArrowLeft,
@@ -7,6 +7,9 @@ import {
     Check,
     ChevronDown,
     MoreVertical,
+    Archive,
+    Trash2,
+    Undo2,
     PanelLeft,
     PanelLeftOpen,
     Pencil,
@@ -25,11 +28,15 @@ import {
 } from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/utils/getInitials";
+import { lifecycleActionsFor } from "./conversationActions";
+import { changeConversationStatus } from "./shell/changeStatus";
+import { CONVERSATION_STATUS_EVENT } from "./shell/useConversationGate";
 import { getConversation, hostFromConversation, type DesktopHostRef } from "@/services/chatApi";
 import { getAgent, getChatAgents, type ChatAgentItem } from "@/services/agentApi";
 import type { AgentDoc } from "@/types/agent.types";
 import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { ConversationDataPanel } from "@/components/conversation/ConversationDataPanel";
+import { getProject } from "@/services/projectApi";
 import { DEFAULT_COLD_START_AGENT } from "./useChatAgentIdentity";
 import { draftAutomationFromConversation } from "@/services/automationApi";
 import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
@@ -84,6 +91,7 @@ export function ChatWindowHeader({
     // whether `agent` has resolved yet.
     const [conversationProject, setConversationProject] = useState<string | null>(null);
     // Where the open conversation runs when Huf Desktop hosts it; null for server conversations.
+    const [conversationStatus, setConversationStatusState] = useState<string>('Active');
     const [conversationHost, setConversationHost] = useState<DesktopHostRef | null>(null);
     // Bumped when a rebind moves the conversation to another workspace, so the label re-reads.
     const [hostRefreshKey, setHostRefreshKey] = useState(0);
@@ -165,6 +173,7 @@ export function ChatWindowHeader({
                             setConversationModel(model);
                             setConversationTitle(title);
                             setConversationProject(conversation?.project ?? null);
+                            setConversationStatusState((conversation as { status?: string } | undefined)?.status ?? 'Active');
                             setConversationHost(conversation ? (hostFromConversation(conversation) ?? null) : null);
                         }
                     } catch (error) {
@@ -221,7 +230,53 @@ export function ChatWindowHeader({
         };
     }, [chatId, searchParams, hostRefreshKey]);
 
+    useEffect(() => {
+        const onStatus = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; status: string }>).detail;
+            if (detail?.conversationId === chatId) setConversationStatusState(detail.status);
+        };
+        window.addEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+        return () => window.removeEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+    }, [chatId]);
+
+    // Project crumb (U-06): resolve the conversation's project to its display name.
+    const [projectName, setProjectName] = useState<string | null>(null);
+    useEffect(() => {
+        if (!conversationProject) {
+            setProjectName(null);
+            return;
+        }
+        let cancelled = false;
+        getProject(conversationProject).then((project) => {
+            if (!cancelled) setProjectName(project?.project_name ?? null);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [conversationProject]);
+
+    // Rename (rail row, overflow menu) and auto-naming dispatch this event;
+    // without a listener the header kept showing the stale title (B-12).
+    useEffect(() => {
+        const onTitleUpdated = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; title: string }>).detail;
+            if (detail && detail.conversationId === chatId) {
+                setConversationTitle(detail.title);
+            }
+        };
+        window.addEventListener('huf:conversation-title-updated', onTitleUpdated);
+        return () => window.removeEventListener('huf:conversation-title-updated', onTitleUpdated);
+    }, [chatId]);
+
     const showOpenSidebarBtn = !!onToggleSidebar;
+
+    // Double-clicking the title renames the conversation (same event as the overflow menu).
+    const requestRename = () => {
+        if (!chatId || !conversationTitle) return;
+        window.dispatchEvent(
+            new CustomEvent('huf:conversation-rename-request', { detail: { conversationId: chatId } })
+        );
+    };
 
     const model = conversationModel || agent?.model;
     // For an existing conversation, use its own project. For a not-yet-
@@ -243,6 +298,7 @@ export function ChatWindowHeader({
     if (!agent) {
         return (
             <header className={headerClassName}>
+                <h1 className="sr-only">New chat</h1>
                 {railCollapsed ? (
                     <CollapsedRailCluster onExpandRail={onExpandRail} navigate={navigate} />
                 ) : (
@@ -281,10 +337,23 @@ export function ChatWindowHeader({
     if (artifactPaneOpen || analyticsPaneOpen) {
         return (
             <header className={headerClassName}>
-                <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
+                <h1 className="sr-only">{conversationTitle || agent.agent_name}</h1>
+                <span
+                    className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
+                    onDoubleClick={requestRename}
+                >
                     {conversationTitle || agent.agent_name}
                 </span>
-                {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
+                {conversationTitle && <span className="hidden shrink-0 text-micro text-steel-soft sm:inline">{agent.agent_name}</span>}
+                {conversationProject && projectName && (
+                <Link
+                    to={`/chat/projects/${encodeURIComponent(conversationProject)}`}
+                    title={`Project: ${projectName}`}
+                    className="hidden max-w-[140px] shrink truncate text-micro text-steel-soft hover:text-ink sm:inline"
+                >
+                    {projectName}
+                </Link>
+                )}
                 {conversationHost && <DesktopHostBadge host={conversationHost} compact />}
                 <span className="flex-1" />
                 <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
@@ -295,6 +364,7 @@ export function ChatWindowHeader({
 
     return (
         <header className={headerClassName}>
+            <h1 className="sr-only">{conversationTitle || agent.agent_name}</h1>
             {railCollapsed ? (
                 <CollapsedRailCluster onExpandRail={onExpandRail} navigate={navigate} />
             ) : (
@@ -321,7 +391,10 @@ export function ChatWindowHeader({
                     type="button"
                     className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
                 >
-                    <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
+                    <span
+                        className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
+                        onDoubleClick={requestRename}
+                    >
                         {conversationTitle || agent.agent_name}
                     </span>
                     {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
@@ -329,7 +402,17 @@ export function ChatWindowHeader({
                 </button>
             </AgentSwitcher>
 
-            {model && <span className="font-mono text-[11px] text-steel-soft">{model}</span>}
+            {conversationProject && projectName && (
+                <Link
+                    to={`/chat/projects/${encodeURIComponent(conversationProject)}`}
+                    title={`Project: ${projectName}`}
+                    className="hidden max-w-[140px] shrink truncate text-micro text-steel-soft hover:text-ink sm:inline"
+                >
+                    {projectName}
+                </Link>
+            )}
+
+            {model && <span className="hidden whitespace-nowrap font-mono text-meta text-steel-soft sm:inline">{model}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -353,8 +436,15 @@ export function ChatWindowHeader({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-[260px] px-0 py-[5px]">
                     <DropdownMenuItem
+                        onSelect={() => navigate('/chat/new')}
+                        className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap sm:hidden"
+                    >
+                        <Plus className="size-[15px]" />
+                        New chat
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
                         onSelect={() => navigate(`/agents/${agent.name}`)}
-                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                        className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                     >
                         <Settings className="size-[15px]" />
                         Agent settings
@@ -368,7 +458,7 @@ export function ChatWindowHeader({
                                     })
                                 );
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             <Pencil className="size-[15px]" />
                             Rename
@@ -380,7 +470,7 @@ export function ChatWindowHeader({
                                 // Let the menu finish closing before opening the sheet.
                                 setTimeout(() => setDataPanelOpen(true), 0);
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             Conversation data
                         </DropdownMenuItem>
@@ -391,12 +481,32 @@ export function ChatWindowHeader({
                             onSelect={() => {
                                 void handleCreateAutomationFromChat();
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             <Zap className="size-[15px]" />
                             Create automation from this chat
                         </DropdownMenuItem>
                     )}
+                    {chatId && lifecycleActionsFor(conversationStatus).filter((a) => a !== 'delete').map((action) => {
+                        const Icon = action === 'archive' ? Archive : action === 'trash' ? Trash2 : Undo2;
+                        const label = action === 'archive' ? 'Archive' : action === 'trash' ? 'Move to trash' : 'Restore';
+                        return (
+                            <DropdownMenuItem
+                                key={action}
+                                onSelect={() => {
+                                    void changeConversationStatus(
+                                        chatId,
+                                        action as 'archive' | 'trash' | 'restore',
+                                        (conversationStatus as 'Active' | 'Archived' | 'Trashed') ?? 'Active'
+                                    );
+                                }}
+                                className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
+                            >
+                                <Icon className="size-[15px]" />
+                                {label}
+                            </DropdownMenuItem>
+                        );
+                    })}
                 </DropdownMenuContent>
             </DropdownMenu>
 
@@ -445,12 +555,12 @@ function CollapsedRailCluster({ onExpandRail, navigate }: CollapsedRailClusterPr
                 className="flex-none text-steel hover:text-ink"
             >
                 <ArrowLeft className="size-[17px]" />
-                <span className="sr-only">Dashboard</span>
+                <span className="sr-only">Hub</span>
             </button>
             <button
                 type="button"
                 onClick={() => navigate('/chat/new')}
-                className="flex-none text-steel hover:text-ink"
+                className="hidden flex-none text-steel hover:text-ink sm:block"
             >
                 <Plus className="size-[17px]" />
                 <span className="sr-only">New chat</span>
@@ -479,7 +589,7 @@ function ArtifactPaneToggle({ open, onToggle }: ArtifactPaneToggleProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            className={open ? "h-8 w-8 shrink-0 text-ink hover:text-ink" : "h-8 w-8 shrink-0 text-steel hover:text-ink"}
             onClick={onToggle}
         >
             {/* Lucide's PanelRight is a stroke-only outline: its <rect> carries no
@@ -530,7 +640,7 @@ function AnalyticsPaneToggle({ open, onToggle }: AnalyticsPaneToggleProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            className={open ? "h-8 w-8 shrink-0 text-ink hover:text-ink" : "h-8 w-8 shrink-0 text-steel hover:text-ink"}
             onClick={onToggle}
         >
             <BarChart3 className="size-[17px]" strokeWidth={open ? 2.25 : 2} aria-hidden="true" />
@@ -609,17 +719,24 @@ function AgentSwitcher({
     const navigate = useNavigate();
     const [agents, setAgents] = useState<ChatAgentItem[]>([]);
     const [loading, setLoading] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [reloadNonce, setReloadNonce] = useState(0);
     const [search, setSearch] = useState("");
+    const [activeIndex, setActiveIndex] = useState(0);
 
     useEffect(() => {
         if (!open) return;
 
         let cancelled = false;
         setLoading(true);
+        setLoadFailed(false);
 
         getChatAgents()
             .then((data) => {
                 if (!cancelled) setAgents(data);
+            })
+            .catch(() => {
+                if (!cancelled) setLoadFailed(true);
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -628,7 +745,7 @@ function AgentSwitcher({
         return () => {
             cancelled = true;
         };
-    }, [open]);
+    }, [open, reloadNonce]);
 
     // Reset the search box each time the picker opens rather than leaving a
     // stale query behind from the last time it was used.
@@ -654,6 +771,38 @@ function AgentSwitcher({
     }, [agents, search]);
 
     const groups = useMemo(() => groupAgentsByProvider(filteredAgents), [filteredAgents]);
+    // Visual (grouped) order, so arrow keys walk the list the way it reads.
+    const flatAgents = useMemo(() => groups.flatMap((group) => group.agents), [groups]);
+
+    useEffect(() => {
+        setActiveIndex(0);
+    }, [search, open]);
+
+    useEffect(() => {
+        if (!open) return;
+        document.getElementById(`agent-option-${activeIndex}`)?.scrollIntoView?.({ block: "nearest" });
+    }, [activeIndex, open]);
+
+    const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (flatAgents.length === 0) return;
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setActiveIndex((index) => Math.min(index + 1, flatAgents.length - 1));
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setActiveIndex((index) => Math.max(index - 1, 0));
+        } else if (event.key === "Home") {
+            event.preventDefault();
+            setActiveIndex(0);
+        } else if (event.key === "End") {
+            event.preventDefault();
+            setActiveIndex(flatAgents.length - 1);
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            const picked = flatAgents[activeIndex];
+            if (picked) handleSelect(picked.name);
+        }
+    };
 
     return (
         <Popover open={open} onOpenChange={onOpenChange}>
@@ -670,52 +819,77 @@ function AgentSwitcher({
                         <input
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
+                            onKeyDown={handleSearchKeyDown}
                             placeholder="Search agents"
-                            className="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-steel-soft"
+                            aria-label="Search agents"
+                            role="combobox"
+                            aria-expanded="true"
+                            aria-controls="agent-switcher-list"
+                            aria-activedescendant={flatAgents.length > 0 ? `agent-option-${activeIndex}` : undefined}
+                            autoFocus
+                            className="w-full min-w-0 bg-transparent text-chat-ui text-ink outline-none placeholder:text-steel-soft"
                         />
                     </div>
                 </div>
                 {loading ? (
-                    <div className="px-3 py-3 text-center text-[13px] text-steel">Loading agents...</div>
+                    <div className="px-3 py-3 text-center text-chat-ui text-steel">Loading agents...</div>
+                ) : loadFailed ? (
+                    <div role="alert" className="flex flex-col items-center gap-2 px-3 py-3 text-center text-chat-ui text-steel">
+                        <span>Could not load agents.</span>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setReloadNonce((n) => n + 1)}>
+                            Retry
+                        </Button>
+                    </div>
                 ) : groups.length === 0 ? (
-                    <div className="px-3 py-3 text-center text-[13px] text-steel">No chat agents available.</div>
+                    <div className="px-3 py-3 text-center text-chat-ui text-steel">
+                        {search.trim() && agents.length > 0
+                            ? `No agents match "${search.trim()}".`
+                            : "No chat agents available."}
+                    </div>
                 ) : (
-                    <div className="max-h-80 overflow-y-auto pt-1 pb-1.5">
+                    <div id="agent-switcher-list" role="listbox" aria-label="Agents" className="max-h-80 overflow-y-auto pt-1 pb-1.5">
                         {groups.map((group, groupIndex) => (
                             <div key={group.provider}>
                                 <div
                                     className={
                                         groupIndex > 0
-                                            ? "mt-1 flex h-[22px] items-center px-3 font-mono text-[10px] uppercase tracking-[0.04em] text-steel-soft"
-                                            : "flex h-[22px] items-center px-3 font-mono text-[10px] uppercase tracking-[0.04em] text-steel-soft"
+                                            ? "mt-1 flex h-[22px] items-center px-3 font-mono text-chat-tag uppercase tracking-[0.04em] text-steel-soft"
+                                            : "flex h-[22px] items-center px-3 font-mono text-chat-tag uppercase tracking-[0.04em] text-steel-soft"
                                     }
                                 >
                                     {group.provider}
                                 </div>
                                 {group.agents.map((agentItem) => {
+                                    const optionIndex = flatAgents.indexOf(agentItem);
+                                    const isActive = optionIndex === activeIndex;
                                     const isCurrent = agentItem.name === currentAgentName;
                                     const hasModel = !!agentItem.model;
                                     return (
                                         <button
                                             key={agentItem.name}
+                                            id={`agent-option-${optionIndex}`}
+                                            role="option"
+                                            aria-selected={isCurrent}
+                                            tabIndex={-1}
                                             type="button"
                                             onClick={() => handleSelect(agentItem.name)}
+                                            onMouseMove={() => setActiveIndex(optionIndex)}
                                             className={
-                                                (isCurrent ? "bg-paper-deep " : "hover:bg-paper-deep ") +
+                                                (isCurrent || isActive ? "bg-paper-deep " : "hover:bg-paper-deep ") +
                                                 (hasModel ? "" : "opacity-55 ") +
                                                 "flex h-[34px] items-center gap-[9px] px-3 text-left"
                                             }
                                         >
                                             <span
-                                                className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] text-[9px] text-white"
+                                                className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] text-chat-glyph text-white"
                                                 style={{ backgroundColor: agentItem.agent_color || DEFAULT_AGENT_COLOR }}
                                             >
                                                 {getInitials(agentItem.agent_name || agentItem.name)}
                                             </span>
-                                            <span className="min-w-0 flex-1 truncate text-[13px]">
+                                            <span className="min-w-0 flex-1 truncate text-chat-ui">
                                                 {agentItem.agent_name || agentItem.name}
                                                 {agentItem.model && (
-                                                    <span className="font-mono text-[11px] text-steel-soft"> {agentItem.model}</span>
+                                                    <span className="font-mono text-meta text-steel-soft"> {agentItem.model}</span>
                                                 )}
                                             </span>
                                             {isCurrent && <Check className="size-[15px] shrink-0 text-ink" />}
