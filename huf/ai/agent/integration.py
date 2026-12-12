@@ -31,6 +31,7 @@ from huf.ai.transaction import safe_commit, transaction_checkpoint
 from huf.ai.run_control import touch_run_alive
 from huf.ai.agent.access import (
     assert_agent_access,
+    has_agent_run_capability,
     check_agent_access as _check_agent_access,
     resolve_run_identity_and_authorize,
     TRIGGER_DIRECT_API,
@@ -3662,6 +3663,7 @@ async def _run_agent_stream_impl(
     client_idempotency_key: str = None,
     desktop_executor_id: str = None,
     desktop_lease_secret: str = None,
+    tools_enabled=True,
     _huf_stream_state: dict = None,
 ):
     """
@@ -3731,7 +3733,7 @@ async def _run_agent_stream_impl(
             return
 
         # 1b. Capability check for logged-in users
-        if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
+        if frappe.session.user != "Guest" and not has_agent_run_capability(frappe.session.user, agent_doc):
             yield {
                 "type": "error",
                 "error": "You are not authorized to use this agent."
@@ -3776,6 +3778,12 @@ async def _run_agent_stream_impl(
                 title=f"Streaming chat with {agent_name}",
                 project=project
             )
+            # Tools-off new chat: the flag must be on the row before the run is built
+            # (AgentManager reads it), so the very first run has zero tools. Only a
+            # conversation created here (owned by the caller) is touched; follow-ups
+            # change it through set_conversation_tools_enabled (owner-checked).
+            if not _is_truthy(tools_enabled):
+                frappe.db.set_value("Agent Conversation", conversation.name, "tools_enabled", 0)
         else:
             conversation = conv_manager.get_or_create_conversation(
                 title=f"Streaming chat with {agent_name}",
