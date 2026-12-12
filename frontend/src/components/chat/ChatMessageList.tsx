@@ -24,6 +24,7 @@ import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
 import { useCancelledRuns } from './composer/cancelledRuns';
+import { useFailedRuns } from './failedRuns';
 import {
     dispatchConversationTitleUpdated,
     useConversationTitlePostSuccessFallback,
@@ -347,7 +348,11 @@ export function ChatMessageList({
         }
     }, [chatId]);
 
-    const shownMessages = useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore);
+    const shownMessages = useFailedRuns(
+        chatId,
+        conversationItemsForChat,
+        useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore)
+    );
 
     const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
         chatId,
