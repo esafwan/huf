@@ -231,8 +231,35 @@ def _determine_strategy(mime_type: str, ext: str, provider_name: str) -> str:
     return "vision"
 
 
+def _resolve_agent_model(agent_doc) -> str | None:
+    """
+    Resolve the model the agent is actually configured to run on.
+
+    Same resolution the media prepare/run flows use: the Agent's `model` link
+    points at an `AI Model` document whose `model_name` is the LiteLLM-usable
+    name. Returns None when the agent has no usable model configured.
+    """
+    if agent_doc is None:
+        return None
+    model_link = getattr(agent_doc, "model", None)
+    if not model_link:
+        return None
+    try:
+        model_doc = frappe.get_doc("AI Model", model_link)
+    except Exception:
+        return None
+    return (model_doc.model_name or "").strip() or None
+
+
 def _default_model(provider_name: str, strategy: str) -> str | None:
-    """Return a sensible default model for the provider + strategy."""
+    """
+    Return a sensible default model for the provider + strategy.
+
+    Only used as a last-resort fallback when neither an explicit `model`
+    override nor the agent's configured AI Model can be resolved. Values are
+    kept in sync with the seeded model catalogue (huf/install.py) — do not
+    hard-code deprecated upstream model names here.
+    """
     provider = provider_name.lower()
 
     if strategy == "ocr":
@@ -248,13 +275,41 @@ def _default_model(provider_name: str, strategy: str) -> str | None:
         return {
             "mistral": "mistral/mistral-small-latest",
             "openai": "gpt-4o",
-            "google": "gemini/gemini-2.5-flash",
-            "gemini": "gemini/gemini-2.5-flash",
-            "vertex_ai": "vertex_ai/gemini-2.5-flash",
-            "anthropic": "claude-3-5-sonnet-20241022",
+            "google": "gemini/gemini-3.5-flash-lite",
+            "gemini": "gemini/gemini-3.5-flash-lite",
+            "vertex_ai": "vertex_ai/gemini-3.5-flash-lite",
+            "anthropic": "claude-sonnet-5",
         }.get(provider)
 
     return None
+
+
+def _pdf_page_count(file_path: str) -> int:
+    """Return the number of pages in a PDF, or 0 when it cannot be determined."""
+    try:
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument(file_path)
+        try:
+            return len(pdf)
+        finally:
+            try:
+                pdf.close()
+            except Exception:
+                pass
+    except Exception:
+        return 0
+
+
+def _agent_supports_ocr(agent_doc) -> bool:
+    """True when the agent enables OCR and its configured model exposes the OCR modality."""
+    if agent_doc is None or not agent_doc.get("enable_ocr"):
+        return False
+    model_link = getattr(agent_doc, "model", None)
+    if not model_link:
+        return False
+    modalities = frappe.db.get_value("AI Model", model_link, "modalities") or ""
+    return "OCR" in {m.strip() for m in modalities.split(",") if m.strip()}
 
 
 def _extract_local(file_path: str, mime_type: str) -> ExtractionResult:
@@ -579,8 +634,13 @@ async def extract_document(
     provider_name = (provider_doc.provider_name or "").lower()
     strategy = _determine_strategy(mime_type, ext, provider_name)
 
-    # Resolve model
+    # Resolve model: explicit override -> agent's configured AI Model (the same
+    # resolution media.py's prepare/run flows use) -> provider catalog default.
+    # The OCR-endpoint strategy needs a provider OCR model, so it skips the
+    # agent-model resolution.
     ocr_model = model
+    if not ocr_model and strategy != "ocr":
+        ocr_model = _resolve_agent_model(agent_doc)
     if not ocr_model:
         ocr_model = _default_model(provider_name, strategy)
     if not ocr_model and strategy in {"ocr", "vision"}:
@@ -648,6 +708,51 @@ async def extract_document(
             )
             vision_model = _normalize_model_name(_default_model(provider_name, "vision"), agent_doc.provider)
             result = await _process_with_vision_model(file_path, vision_model, api_key, mime_type, file_name)
+
+    # Scanned / image-only PDF guard: a successful local extraction that yields
+    # (almost) no text on a multi-page PDF means the pages are images, not
+    # machine-readable text. Escalate to the vision path when the agent is
+    # OCR-capable; otherwise surface an explicit error instead of a
+    # clean-looking empty success.
+    if (
+        result
+        and result.success
+        and result.strategy in {"local", "local_pdf"}
+        and _is_pdf(mime_type, ext)
+        and len((result.text or "").strip()) <= 20
+    ):
+        if _pdf_page_count(file_path) > 0:
+            vision_model = model or _resolve_agent_model(agent_doc) or _default_model(provider_name, "vision")
+            agent_ocr_capable = _agent_supports_ocr(agent_doc)
+            if vision_model and not agent_ocr_capable and agent_doc is not None and agent_doc.get("enable_ocr"):
+                # The agent opted into OCR but its own model is not
+                # OCR/vision-capable; fall back to the provider's default
+                # vision model so a repairable scanned PDF still extracts.
+                vision_model = _default_model(provider_name, "vision") or vision_model
+                agent_ocr_capable = bool(vision_model)
+            if vision_model and agent_ocr_capable:
+                _log_error(
+                    f"Local extraction returned almost no text for '{file_name}' "
+                    f"({len((result.text or '').strip())} chars); escalating scanned PDF to vision model.",
+                    "OCR Escalation",
+                )
+                normalized_vision_model = _normalize_model_name(vision_model, agent_doc.provider)
+                result = await _process_with_vision_model(
+                    file_path, normalized_vision_model, api_key, mime_type, file_name
+                )
+            else:
+                return ExtractionResult(
+                    success=False,
+                    error=(
+                        "No extractable text found — this appears to be a scanned/image-only PDF. "
+                        "Enable OCR on the agent (with an OCR-capable model) to extract scanned documents."
+                    ),
+                    file_id=file_doc.name,
+                    file_name=file_name,
+                    file_hash=content_hash,
+                    strategy="local_pdf",
+                    model=vision_model or "",
+                )
 
     # Enrich result with file metadata
     if result:

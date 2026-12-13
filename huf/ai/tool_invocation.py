@@ -503,12 +503,68 @@ def _finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
 	else:
 		formatted_result = {"output": str(result_val)} if result_val is not None else None
 
+	update = {
+		"status": "Completed" if tool_result.success else "Failed",
+		"tool_result": formatted_result,
+		"error_message": (tool_result.error or None),
+	}
+	if isinstance(formatted_result, dict):
+		usage_fields = _extract_usage_fields(formatted_result)
+		if usage_fields:
+			update.update(usage_fields)
+
 	try:
-		doc.update({
-			"status": "Completed" if tool_result.success else "Failed",
-			"tool_result": formatted_result,
-			"error_message": (tool_result.error or None),
-		})
+		doc.update(update)
 		doc.save(ignore_permissions=True)
 	except Exception as e:
 		logger.debug(f"tool_invocation: failed to finalize Agent Tool Call telemetry: {e!s}")
+
+
+def _extract_usage_fields(result: dict) -> dict:
+	"""Pull provider-reported cost/token metadata out of a tool result dict,
+	so image/audio (and any other) generation spend is visible on the Agent
+	Tool Call record. Defensive: never raises, returns {} when absent.
+	"""
+	fields = {}
+	try:
+		usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+		hidden = result.get("_hidden_params") if isinstance(result.get("_hidden_params"), dict) else {}
+
+		def _as_int(val):
+			try:
+				return int(val)
+			except (TypeError, ValueError):
+				return None
+
+		input_tokens = (
+			_as_int(usage.get("input_tokens"))
+			or _as_int(usage.get("prompt_tokens"))
+			or _as_int(usage.get("input_token_count"))
+		)
+		output_tokens = (
+			_as_int(usage.get("output_tokens"))
+			or _as_int(usage.get("completion_tokens"))
+			or _as_int(usage.get("output_token_count"))
+		)
+		cost = None
+		for source in (result, usage, hidden):
+			for key in ("cost_usd", "total_cost", "response_cost", "cost"):
+				val = source.get(key) if isinstance(source, dict) else None
+				if val is not None:
+					try:
+						cost = float(val)
+					except (TypeError, ValueError):
+						cost = None
+					break
+			if cost is not None:
+				break
+
+		if input_tokens is not None:
+			fields["input_tokens"] = input_tokens
+		if output_tokens is not None:
+			fields["output_tokens"] = output_tokens
+		if cost is not None:
+			fields["cost_usd"] = cost
+	except Exception:
+		pass
+	return fields

@@ -32,7 +32,34 @@ def handle_slack_event():
             "is_room": str(event.get("channel") or "").startswith("C"),
             "mentioned": "<@" in str(event.get("text") or ""),
         }
-        
+
+        media_items = []
+        for idx, slack_file in enumerate(event.get("files") or []):
+            url = slack_file.get("url_private_download") or slack_file.get("url_private")
+            if not url:
+                continue
+            mimetype = str(slack_file.get("mimetype") or "")
+            filetype = str(slack_file.get("filetype") or "")
+            if mimetype.startswith("image/") or filetype in ("png", "jpg", "jpeg", "gif", "webp", "heic"):
+                kind = "image"
+            elif mimetype.startswith("audio/") or filetype in ("mp3", "m4a", "wav", "ogg", "opus"):
+                kind = "audio"
+            elif mimetype.startswith("video/"):
+                kind = "video"
+            else:
+                kind = "document"
+            media_items.append(
+                {
+                    "media_id": str(slack_file.get("id") or f"{event.get('ts')}:{idx}"),
+                    "kind": kind,
+                    "url": url,
+                    "filename": str(slack_file.get("name") or "") or f"{kind}_{idx}",
+                    "mime_type": mimetype,
+                }
+            )
+        if media_items:
+            context["media"] = media_items
+
         ingest_gateway_event(
             gateway.name,
             str(event.get("client_msg_id") or event.get("ts")),

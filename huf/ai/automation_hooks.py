@@ -248,7 +248,10 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None):
 				)
 
 		extracted_content = []
-		if any(not f.get("is_image") and not f.get("is_audio") for f in files):
+		enable_ocr = bool(
+			agent_name and frappe.db.get_value("Agent", agent_name, "enable_ocr")
+		)
+		if enable_ocr and any(not f.get("is_image") and not f.get("is_audio") for f in files):
 			from huf.ai.sdk_tools import handle_ocr_document
 			import asyncio
 
@@ -282,6 +285,7 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None):
 				loop.close()
 
 		transcribed_content = []
+		transcription_errors = []
 		if any(f.get("is_audio") for f in files):
 			from huf.ai import audio_service
 
@@ -300,11 +304,15 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None):
 							f"{stt_result.get('transcript') or stt_result.get('text')}\n"
 						)
 					elif stt_result:
+						transcription_errors.append(
+							f"{file['filename']}: {stt_result.get('error')}"
+						)
 						frappe.logger("huf").warning(
 							f"Automation transcription skipped for {file['filename']}: "
 							f"{stt_result.get('error')}"
 						)
 				except Exception:
+					transcription_errors.append(f"{file['filename']}: {frappe.get_traceback()}")
 					frappe.log_error(
 						title="Automation Hooks Audio Error",
 						message=frappe.get_traceback(),
@@ -362,12 +370,43 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None):
 			"_doc_event_supplement": "\n\n".join(supplement_parts),
 		}
 
-		run_automation(
+		if transcription_errors:
+			supplement_parts.append(
+				"Audio transcription error(s):\n" + "\n".join(transcription_errors)
+			)
+			trigger_context["_doc_event_supplement"] = "\n\n".join(supplement_parts)
+
+		run_result = run_automation(
 			trigger["automation"],
 			trigger_name=trigger.get("name"),
 			trigger_context=trigger_context,
 			initiating_user=initiating_user,
 		)
+
+		if transcription_errors:
+			transcription_error_text = (
+				"Audio transcription failed for attached file(s): "
+				+ "; ".join(transcription_errors)
+			)
+			agent_run_id = (run_result or {}).get("agent_run_id")
+			if agent_run_id:
+				existing_error = frappe.db.get_value("Agent Run", agent_run_id, "error_message")
+				frappe.db.set_value(
+					"Agent Run",
+					agent_run_id,
+					{
+						"error_message": (
+							f"{existing_error}\n{transcription_error_text}"
+							if existing_error
+							else transcription_error_text
+						)
+					},
+					update_modified=False,
+				)
+			frappe.log_error(
+				title="Automation Audio Transcription Error",
+				message=transcription_error_text,
+			)
 	finally:
 		if frappe.session.user != original_user:
 			try:

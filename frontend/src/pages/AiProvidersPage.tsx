@@ -26,6 +26,7 @@ import { PageFrame } from '@/layouts/PageFrame';
 import { ProviderModelTabs } from '@/components/settings/ProviderModelTabs';
 import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
+import { useDocWritePermissions } from '../hooks/useDocWritePermissions';
 import {
   createModel,
   getModels,
@@ -97,6 +98,10 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [loadingProvider, setLoadingProvider] = useState(false);
+  const writePermissions = useDocWritePermissions(['AI Provider']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const providerFlags = writePermissions['AI Provider'];
+  const canWrite = providerFlags ? (providerFlags.write || providerFlags.create) : true;
   const [saving, setSaving] = useState(false);
   const [starterPath, setStarterPath] = useState<StarterPath | null>(null);
   const [completedStarter, setCompletedStarter] = useState<StarterPath | null>(null);
@@ -522,7 +527,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
               icon={Cloud}
               title="No providers"
               description="Add an AI provider to connect models and start building agents."
-              action={{ label: 'Add provider', onClick: handleAddProvider }}
+              action={canWrite ? { label: 'Add provider', onClick: handleAddProvider } : undefined}
             />
           )
         }
@@ -556,21 +561,29 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   : []),
               ]}
               actions={[
-                {
-                  icon: Settings,
-                  label: 'Configure',
-                  onClick: () => handleConfigure(provider),
-                  variant: 'ghost',
-                },
+                ...(canWrite
+                  ? [
+                      {
+                        icon: Settings,
+                        label: 'Configure',
+                        onClick: () => handleConfigure(provider),
+                        variant: 'ghost' as const,
+                      },
+                    ]
+                  : []),
               ]}
-              menuActions={[
-                {
-                  icon: Trash2,
-                  label: 'Delete',
-                  onClick: () => setDeleteTarget(provider),
-                  variant: 'destructive',
-                },
-              ]}
+              menuActions={
+                canWrite
+                  ? [
+                      {
+                        icon: Trash2,
+                        label: 'Delete',
+                        onClick: () => setDeleteTarget(provider),
+                        variant: 'destructive' as const,
+                      },
+                    ]
+                  : []
+              }
               onClick={() => handleConfigure(provider)}
             />
           );
@@ -590,7 +603,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
       )}
 
       {/* Configure Provider Modal */}
-      <Dialog open={configureModalOpen} onOpenChange={setConfigureModalOpen}>
+      <Dialog open={configureModalOpen && canWrite} onOpenChange={setConfigureModalOpen}>
         <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto min-h-[500px]">
           <DialogHeader>
             <DialogTitle>

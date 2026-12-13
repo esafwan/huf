@@ -15,7 +15,7 @@ from typing import Any
 import frappe
 
 from huf.ai.skills.exporter import download_skill_huf as _download_skill_huf
-from huf.ai.skills.hooks import sync_app_skills as _sync_app_skills
+from huf.ai.skills.hooks import require_skill_admin, sync_app_skills as _sync_app_skills
 from huf.ai.skills.importer import (
 	DEFAULT_DESTINATIONS,
 	fetch_skill_registry as _fetch_skill_registry,
@@ -29,18 +29,21 @@ from huf.ai.skills.importer import (
 @frappe.whitelist()
 def import_skill_from_git(repo_url: str, path: str = "skills", ref: str = "main") -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_git``."""
+	require_skill_admin()
 	return _import_skill_from_git(repo_url=repo_url, path=path, ref=ref)
 
 
 @frappe.whitelist()
 def import_skill_from_common_destination(destination_name: str) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_common_destination``."""
+	require_skill_admin()
 	return _import_skill_from_common_destination(destination_name=destination_name)
 
 
 @frappe.whitelist()
 def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_huf``."""
+	require_skill_admin()
 	return _import_skill_from_huf(file_url=file_url)
 
 
@@ -52,6 +55,7 @@ def import_skill_from_registry(
 	ref: str = "main",
 ) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_registry``."""
+	require_skill_admin()
 	return _import_skill_from_registry(
 		repo_url=repo_url, skill_name=skill_name, path=path, ref=ref
 	)

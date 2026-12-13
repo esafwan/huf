@@ -20,6 +20,7 @@ from huf.ai.gateway_adapters.types import (
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
+	GatewayInboundMedia,
 	GatewayInboundRequest,
 	GatewayReply,
 	NormalizedGatewayEvent,
@@ -27,6 +28,18 @@ from huf.ai.gateway_adapters.types import (
 )
 
 META_GRAPH_URL = "https://graph.facebook.com/v18.0"
+
+# WhatsApp message types that carry a downloadable media object.
+_MEDIA_TYPES = {"image", "audio", "video", "document", "voice", "sticker"}
+
+_MEDIA_KIND_BY_TYPE = {
+	"image": "image",
+	"sticker": "image",
+	"audio": "audio",
+	"voice": "audio",
+	"video": "video",
+	"document": "document",
+}
 
 
 def _requests_post(url: str, *, json: dict, headers: dict, timeout: int) -> Any:
@@ -143,6 +156,20 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		context = msg.get("context") or {}
 		reply_to_id = str(context.get("id") or "") if context else None
 
+		media_items: list[GatewayInboundMedia] = []
+		if msg_type in _MEDIA_TYPES:
+			media_obj = msg.get(msg_type) or {}
+			media_id = str(media_obj.get("id") or "")
+			if media_id:
+				media_items.append(
+					GatewayInboundMedia(
+						media_id=media_id,
+						kind=_MEDIA_KIND_BY_TYPE[msg_type],
+						filename=str(media_obj.get("filename") or "") or f"{msg_type}_{media_id}",
+						mime_type=str(media_obj.get("mime_type") or ""),
+					)
+				)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=provider_event_id,
 			sender_id=sender_id,
@@ -151,7 +178,41 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			thread_id=reply_to_id,
 			is_room=False,
 			raw_payload=payload,
+			media=tuple(media_items),
 		)
+
+	def fetch_media(self, media: GatewayInboundMedia) -> bytes | None:
+		"""Download a WhatsApp media object via the Graph API (two steps:
+		media id -> temporary CDN URL -> bytes), authenticating both hops."""
+		import requests
+
+		try:
+			info = requests.get(
+				f"{META_GRAPH_URL}/{media.media_id}",
+				headers={"Authorization": f"Bearer {self._access_token}"},
+				timeout=30,
+			)
+			if info.status_code != 200:
+				frappe.logger("huf").warning(
+					f"WhatsApp fetch_media: media info failed ({info.status_code}) for {media.media_id}"
+				)
+				return None
+			url = (info.json() or {}).get("url")
+			if not url:
+				return None
+			data = requests.get(
+				url,
+				headers={"Authorization": f"Bearer {self._access_token}"},
+				timeout=60,
+			)
+			if data.status_code == 200:
+				return data.content
+			frappe.logger("huf").warning(
+				f"WhatsApp fetch_media: download failed ({data.status_code}) for {media.media_id}"
+			)
+		except Exception as exc:
+			frappe.logger("huf").warning(f"WhatsApp fetch_media error for {media.media_id}: {exc!s}")
+		return None
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
 		"""Send outbound text message via Meta WhatsApp Cloud API and record in frappe_whatsapp."""

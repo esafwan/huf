@@ -23,7 +23,11 @@
   "code_ref",
   "exit_status",
   "resource_usage",
-  "limits_hit"
+  "limits_hit",
+  "usage_cost_section",
+  "cost_usd",
+  "input_tokens",
+  "output_tokens"
  ],
  "fields": [
   {
@@ -156,6 +160,32 @@
    "fieldname": "limits_hit",
    "fieldtype": "Check",
    "label": "Limits Hit",
+   "read_only": 1
+  },
+  {
+   "fieldname": "usage_cost_section",
+   "fieldtype": "Section Break",
+   "label": "Usage and Cost"
+  },
+  {
+   "description": "Provider-reported cost in USD for this call (image/audio generation, where the provider reports it).",
+   "fieldname": "cost_usd",
+   "fieldtype": "Currency",
+   "label": "Cost (USD)",
+   "read_only": 1
+  },
+  {
+   "description": "Provider-reported input/prompt tokens for this call, when the provider reports them.",
+   "fieldname": "input_tokens",
+   "fieldtype": "Int",
+   "label": "Input Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Provider-reported output/completion tokens for this call, when the provider reports them.",
+   "fieldname": "output_tokens",
+   "fieldtype": "Int",
+   "label": "Output Tokens",
    "read_only": 1
   }
  ],

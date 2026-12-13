@@ -1,14 +1,16 @@
-import { useEffect } from 'react';
-import { Calendar, Settings, Database, BookOpen } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Calendar, Settings, Database, BookOpen, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
+import { useDocWritePermissions } from '../hooks/useDocWritePermissions';
 import { getKnowledgeSources } from '../services/knowledgeApi';
 import { formatTimeAgo } from '../utils/time';
 import { knowledgeSourceFilterStatuses, knowledgeTypeLabels } from '../data/knowledge';
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
+import { KnowledgeBulkImportModal } from '../components/knowledge/KnowledgeBulkImportModal';
 
 function getStatusVariant(source: KnowledgeSourceDoc): 'default' | 'secondary' | 'destructive' | 'success' | 'outline' {
   if (source.disabled === 1) return 'secondary';
@@ -35,6 +37,13 @@ export default KnowledgeSourcesPage;
 
 function KnowledgeSourcesPage() {
   const navigate = useNavigate();
+  const [bulkImportTarget, setBulkImportTarget] = useState<string | null>(null);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const writePermissions = useDocWritePermissions(['Knowledge Source']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const canWrite = writePermissions['Knowledge Source']
+    ? (writePermissions['Knowledge Source'].write || writePermissions['Knowledge Source'].create)
+    : true;
 
   const {
     items: sources,
@@ -100,6 +109,11 @@ function KnowledgeSourcesPage() {
         />
       }
     >
+      <KnowledgeBulkImportModal
+        knowledgeSource={bulkImportTarget ?? ''}
+        open={bulkImportOpen}
+        onOpenChange={setBulkImportOpen}
+      />
       {error && !initialLoading && (
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load knowledge sources</p>
@@ -133,7 +147,7 @@ function KnowledgeSourcesPage() {
               icon={BookOpen}
               title="No knowledge sources"
               description="Add a source to let agents retrieve knowledge."
-              action={{ label: 'New knowledge source', onClick: () => navigate('/knowledge/new') }}
+              action={canWrite ? { label: 'New knowledge source', onClick: () => navigate('/knowledge/new') } : undefined}
             />
           )
         }
@@ -162,6 +176,18 @@ function KnowledgeSourcesPage() {
                   label: 'Configure',
                   onClick: () => navigate(`/knowledge/${source.name}`),
                 },
+                ...(canWrite
+                  ? [
+                      {
+                        icon: Upload,
+                        label: 'Bulk Import',
+                        onClick: () => {
+                          setBulkImportTarget(source.name);
+                          setBulkImportOpen(true);
+                        },
+                      },
+                    ]
+                  : []),
               ]}
               onClick={() => navigate(`/knowledge/${source.name}`)}
             />

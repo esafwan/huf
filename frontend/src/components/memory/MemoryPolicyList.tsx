@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { FilterBar, GridView, ItemCard, EmptyState } from '@/components/dashboard';
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
+import { useDocWritePermissions } from '@/hooks/useDocWritePermissions';
 import { getMemoryPolicies, deleteMemoryPolicy } from '@/services/memoryPolicyApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { MemoryPolicyDoc } from '@/types/memory';
@@ -18,6 +19,10 @@ const memoryPolicyStatusFilters = [
 
 export function MemoryPolicyList() {
   const navigate = useNavigate();
+  const writePermissions = useDocWritePermissions(['Memory Policy']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const policyFlags = writePermissions['Memory Policy'];
+  const canWrite = policyFlags ? (policyFlags.write || policyFlags.create) : true;
   const [pendingDelete, setPendingDelete] = useState<MemoryPolicyDoc | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -98,11 +103,15 @@ export function MemoryPolicyList() {
             onChange: (value) => setFilter('status', value),
           },
         ]}
-        primaryAction={{
-          label: 'New policy',
-          icon: <Plus className="h-3.5 w-3.5" />,
-          onClick: () => navigate('/memory/policies/new'),
-        }}
+        primaryAction={
+          canWrite
+            ? {
+                label: 'New policy',
+                icon: <Plus className="h-3.5 w-3.5" />,
+                onClick: () => navigate('/memory/policies/new'),
+              }
+            : undefined
+        }
       />
 
       {error && !initialLoading && (
@@ -139,7 +148,7 @@ export function MemoryPolicyList() {
               icon={Brain}
               title="No memory policies"
               description="Create a memory policy to control how agents capture and retrieve long-term memory."
-              action={{ label: 'New policy', onClick: () => navigate('/memory/policies/new') }}
+              action={canWrite ? { label: 'New policy', onClick: () => navigate('/memory/policies/new') } : undefined}
             />
           )
         }

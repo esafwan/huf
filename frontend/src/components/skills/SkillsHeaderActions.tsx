@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { SkillImportModal } from './SkillImportModal';
 import { SkillMarketplaceModal } from './SkillMarketplaceModal';
+import { usePermissions } from '../../contexts/PermissionsContext';
 
 interface SkillsHeaderActionsProps {
   onImportSuccess?: () => void;
@@ -13,6 +14,11 @@ export function SkillsHeaderActions({ onImportSuccess }: SkillsHeaderActionsProp
   const navigate = useNavigate();
   const [importOpen, setImportOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const { hufRole } = usePermissions();
+
+  if (hufRole !== 'Huf Admin') {
+    return null;
+  }
 
   return (
     <>

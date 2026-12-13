@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useFlowContext } from '../contexts/FlowContext';
+import { usePermissions } from '../contexts/PermissionsContext';
 import { runFlow, updateFlowDefinitionFields } from '../services/flowApi';
 import { toast } from 'sonner';
 import { FlowRunHistory } from './FlowRunHistory';
@@ -91,6 +92,8 @@ export function FlowToolbarTitle() {
 
 export function FlowsHeaderActions() {
   const { activeFlow, saveState, hasUnsavedChanges, saveFlow } = useFlowContext();
+  const { hasCapability } = usePermissions();
+  const canEdit = hasCapability('flows.create');
   const [isRunning, setIsRunning] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -221,6 +224,7 @@ export function FlowsHeaderActions() {
       )}
 
       {/* Save Draft Button */}
+      {canEdit && (
       <Button
         variant="outline"
         size="sm"
@@ -231,6 +235,7 @@ export function FlowsHeaderActions() {
         <Save className="w-4 h-4" />
         <span>Save</span>
       </Button>
+      )}
 
       {/* Runs Button */}
       <Button
@@ -269,6 +274,7 @@ export function FlowsHeaderActions() {
       </Button>
 
       {/* Publish Button */}
+      {canEdit && (
       <Button
         variant="display"
         size="sm"
@@ -283,6 +289,7 @@ export function FlowsHeaderActions() {
         )}
         <span>Publish</span>
       </Button>
+      )}
 
       {activeFlow && (
         <FlowRunHistory

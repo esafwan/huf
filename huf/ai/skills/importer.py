@@ -509,11 +509,29 @@ def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	temp_dir = tempfile.mkdtemp(prefix="huf_skill_huf_")
 	try:
 		skill_dir = _extract_huf_archive(file_path, temp_dir)
-		return import_skill_from_path(
-			str(skill_dir),
-			source_type="Local",
+		try:
+			result = import_skill_from_path(
+				str(skill_dir),
+				source_type="Local",
+				source_url=file_url,
+			)
+		except Exception as e:
+			_write_import_log(
+				skill_name=None,
+				source_url=file_url,
+				source_ref="",
+				status="Error",
+				error_message=str(e),
+			)
+			raise
+		_write_import_log(
+			skill_name=result["skill"],
 			source_url=file_url,
+			source_ref="",
+			status="Success",
+			warnings=result.get("warnings"),
 		)
+		return result
 	finally:
 		shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -613,6 +631,7 @@ def import_skill_from_git(
 				frappe.log_error(title="Skill Import", message=f"Failed to import skill from {skills_root}: {error_msg}")
 
 			return {
+				"success": not errors,
 				"imported": imported,
 				"count": len(imported),
 				"errors": errors,
@@ -654,6 +673,7 @@ def import_skill_from_git(
 				frappe.log_error(title="Skill Import", message=f"Failed to import skill from {entry}: {error_msg}")
 
 		return {
+			"success": not errors,
 			"imported": imported,
 			"count": len(imported),
 			"errors": errors,

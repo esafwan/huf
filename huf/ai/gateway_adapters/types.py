@@ -62,6 +62,49 @@ class GatewayCapabilities:
 
 
 @dataclass(frozen=True, slots=True)
+class GatewayInboundMedia:
+	"""One inbound attachment advertised by an adapter's normalization.
+
+	Adapters never download or save the bytes during normalization (that
+	happens at execution time via ``GatewayAdapter.fetch_media``); they only
+	describe where the file can be fetched from.
+	"""
+
+	media_id: str
+	kind: str  # "image" | "audio" | "video" | "document"
+	url: str = ""
+	filename: str = ""
+	mime_type: str = ""
+
+	def __post_init__(self) -> None:
+		if not self.media_id.strip():
+			raise ValueError("media_id is required")
+		if not self.kind.strip():
+			raise ValueError("kind is required")
+		if self.kind not in {"image", "audio", "video", "document"}:
+			raise ValueError("kind must be one of image, audio, video, document")
+
+	def as_dict(self) -> dict[str, str]:
+		return {
+			"media_id": self.media_id,
+			"kind": self.kind,
+			"url": self.url,
+			"filename": self.filename,
+			"mime_type": self.mime_type,
+		}
+
+	@classmethod
+	def from_dict(cls, data: Mapping[str, Any]) -> GatewayInboundMedia:
+		return cls(
+			media_id=str(data.get("media_id") or ""),
+			kind=str(data.get("kind") or ""),
+			url=str(data.get("url") or ""),
+			filename=str(data.get("filename") or ""),
+			mime_type=str(data.get("mime_type") or ""),
+		)
+
+
+@dataclass(frozen=True, slots=True)
 class GatewayInboundRequest:
 	"""Transport-neutral request data received from a provider."""
 
@@ -88,6 +131,10 @@ class NormalizedGatewayEvent:
 	# adapter but Telegram today -- need no changes; a pending pairing entry
 	# then falls back to the bare "Sender <id>" label.
 	display_name: str = ""
+	# Optional inbound attachments advertised by the adapter (WhatsApp voice
+	# notes, Slack file shares, etc.). Empty by default so adapters without
+	# media support need no changes.
+	media: tuple[GatewayInboundMedia, ...] = ()
 
 	def __post_init__(self) -> None:
 		for name in ("provider_event_id", "sender_id", "conversation_id"):

@@ -43,6 +43,9 @@ function stringifyAdvancedConfig(value: Record<string, unknown> | undefined): st
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
 import { createFormSubmitHandler, type TabFieldMapping } from '../utils/formValidation';
 import { useSaveShortcut } from '../hooks/useSaveShortcut';
+import { useDocWritePermissions } from '../hooks/useDocWritePermissions';
+import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
+import { Lock } from 'lucide-react';
 import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog';
 import { linkKnowledgeToAgent } from '../services/agentApi';
 
@@ -183,6 +186,13 @@ function KnowledgeSourceFormPage() {
   const [providers, setProviders] = useState<AIProvider[]>([]);
   const allowNavigationRef = useRef(false);
 
+  const writePermissions = useDocWritePermissions(['Knowledge Source']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const permissionFlags = writePermissions['Knowledge Source'];
+  const canWrite = permissionFlags
+    ? permissionFlags.write || (isNew && permissionFlags.create)
+    : true;
+
   const form = useForm<KnowledgeSourceFormValues>({
     resolver: zodResolver(knowledgeSourceFormSchema),
     defaultValues: mapDocToFormValues({}),
@@ -192,7 +202,7 @@ function KnowledgeSourceFormPage() {
   const isDirty = form.formState.isDirty;
   const [initialDisabled, setInitialDisabled] = useState(false);
   const disabledChanged = watchDisabled !== initialDisabled;
-  const showSaveButton = isNew || isDirty || disabledChanged;
+  const showSaveButton = (isNew || isDirty || disabledChanged) && canWrite;
   // Deliberately excludes `isNew` - a blank new-source form has nothing to
   // lose, so it shouldn't block navigation until the user actually changes something.
   const hasUnsavedChanges = isDirty || disabledChanged;
@@ -398,6 +408,17 @@ function KnowledgeSourceFormPage() {
   return (
     <div className="h-full overflow-auto">
       <div className="p-6 space-y-6 max-w-6xl mx-auto">
+        {!canWrite && (
+          <Alert>
+            <Lock className="h-4 w-4" />
+            <AlertTitle>Read-only</AlertTitle>
+            <AlertDescription>
+              {isNew
+                ? "You don't have permission to create knowledge sources. Contact a Huf Admin or Manager for access."
+                : "You don't have permission to edit this knowledge source. You can view it, but changes won't be saved."}
+            </AlertDescription>
+          </Alert>
+        )}
         <KnowledgeSourceHeader
           form={form}
           watchDisabled={watchDisabled}
@@ -410,9 +431,9 @@ function KnowledgeSourceFormPage() {
           fromAgent={fromAgent || undefined}
           onSave={handleFormSubmit}
           onCancel={fromAgent ? handleCancel : undefined}
-          onRebuildIndex={handleRebuildIndex}
+          onRebuildIndex={canWrite ? handleRebuildIndex : undefined}
+          onOpenInputs={canWrite ? () => setInputsModalOpen(true) : undefined}
           onRefresh={handleRefresh}
-          onOpenInputs={() => setInputsModalOpen(true)}
         />
 
         <Form {...form}>

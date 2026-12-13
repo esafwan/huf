@@ -13,11 +13,14 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Mapping
 
+import frappe
+
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
+	GatewayInboundMedia,
 	GatewayInboundRequest,
 	GatewayReply,
 	NormalizedGatewayEvent,
@@ -27,6 +30,46 @@ from huf.ai.gateway_adapters.types import (
 
 TELEGRAM_API_BASE = "https://api.telegram.org"
 WEBHOOK_SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token"
+
+# Telegram message keys that carry downloadable media, mapped to Huf kinds.
+_MEDIA_KEYS = (
+	("photo", "image"),
+	("voice", "audio"),
+	("audio", "audio"),
+	("video_note", "video"),
+	("video", "video"),
+	("animation", "video"),
+	("document", "document"),
+	("sticker", "image"),
+)
+
+
+def _extract_media(message: dict) -> list[GatewayInboundMedia]:
+	"""Advertise the downloadable media objects carried by a Telegram message.
+
+	``photo`` is an array of sizes; the largest (last) entry is used.
+	"""
+	items = []
+	for idx, (key, kind) in enumerate(_MEDIA_KEYS):
+		obj = message.get(key)
+		if not obj:
+			continue
+		if key == "photo" and isinstance(obj, list) and obj:
+			obj = obj[-1]
+		if not isinstance(obj, dict):
+			continue
+		file_id = str(obj.get("file_id") or "")
+		if not file_id:
+			continue
+		items.append(
+			GatewayInboundMedia(
+				media_id=file_id,
+				kind=kind,
+				filename=str(obj.get("file_name") or "") or f"{kind}_{idx}",
+				mime_type=str(obj.get("mime_type") or ""),
+			)
+		)
+	return items
 
 
 def _requests_post(url: str, *, json_data: Mapping[str, Any], timeout: int) -> Any:
@@ -112,6 +155,8 @@ class TelegramGatewayAdapter(GatewayAdapter):
 		first_name = str(sender.get("first_name") or "").strip()
 		display_name = f"@{username}" if username else first_name
 
+		media_items = _extract_media(message)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=provider_event_id,
 			sender_id=sender_id,
@@ -122,7 +167,33 @@ class TelegramGatewayAdapter(GatewayAdapter):
 			mentioned=mentioned,
 			raw_payload=update,
 			display_name=display_name,
+			media=tuple(media_items),
 		)
+
+	def fetch_media(self, media: GatewayInboundMedia) -> bytes | None:
+		"""Download a Telegram file: getFile -> file_path URL -> bytes."""
+		import requests
+
+		try:
+			info = requests.get(
+				f"{TELEGRAM_API_BASE}/bot{self._token}/getFile",
+				params={"file_id": media.media_id},
+				timeout=30,
+			)
+			if info.status_code != 200:
+				return None
+			file_path = (info.json() or {}).get("result", {}).get("file_path")
+			if not file_path:
+				return None
+			data = requests.get(f"{TELEGRAM_API_BASE}/file/bot{self._token}/{file_path}", timeout=60)
+			if data.status_code == 200:
+				return data.content
+			frappe.logger("huf").warning(
+				f"Telegram fetch_media: download failed ({data.status_code}) for {media.media_id}"
+			)
+		except Exception as exc:
+			frappe.logger("huf").warning(f"Telegram fetch_media error for {media.media_id}: {exc!s}")
+		return None
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
 		"""Send a Telegram ``sendMessage`` text reply using the bot token."""

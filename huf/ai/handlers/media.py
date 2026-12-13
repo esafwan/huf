@@ -5,9 +5,67 @@ import frappe
 from frappe.utils.file_manager import save_file
 
 from huf.ai import audio_service
+from huf.ai.tool_invocation import _run_coroutine_sync
 from huf.ai.transaction import commit_if_background
 
 logger = frappe.logger("huf")
+
+
+def _extract_usage_metadata(response) -> dict:
+    """Pull provider-reported cost/token metadata off a provider response
+    (LiteLLM image/speech responses carry it in ``usage`` and/or
+    ``_hidden_params``) so callers can persist it on the Agent Tool Call
+    record. Defensive: never raises; returns {} when nothing is present.
+    """
+    meta = {}
+    try:
+        usage = getattr(response, "usage", None)
+        if usage is None and isinstance(response, dict):
+            usage = response.get("usage")
+        # LiteLLM returns pydantic Usage objects, not dicts.
+        if usage is not None and not isinstance(usage, dict):
+            if hasattr(usage, "model_dump"):
+                usage = usage.model_dump()
+            elif hasattr(usage, "__dict__") and usage.__dict__:
+                usage = dict(usage.__dict__)
+        if isinstance(usage, dict):
+            for src, dst in (
+                ("input_tokens", "input_tokens"),
+                ("prompt_tokens", "input_tokens"),
+                ("output_tokens", "output_tokens"),
+                ("completion_tokens", "output_tokens"),
+                ("total_tokens", "total_tokens"),
+            ):
+                val = usage.get(src)
+                if val is not None and dst not in meta:
+                    try:
+                        meta[dst] = int(val)
+                    except (TypeError, ValueError):
+                        pass
+            for key in ("total_cost", "cost", "cost_usd"):
+                val = usage.get(key)
+                if val is not None and "cost_usd" not in meta:
+                    try:
+                        meta["cost_usd"] = float(val)
+                        break
+                    except (TypeError, ValueError):
+                        pass
+        if "cost_usd" not in meta:
+            hidden = getattr(response, "_hidden_params", None)
+            if hidden is None and isinstance(response, dict):
+                hidden = response.get("_hidden_params")
+            if isinstance(hidden, dict):
+                for key in ("response_cost", "total_cost", "cost"):
+                    val = hidden.get(key)
+                    if val is not None:
+                        try:
+                            meta["cost_usd"] = float(val)
+                            break
+                        except (TypeError, ValueError):
+                            pass
+    except Exception:
+        pass
+    return meta
 
 
 def _get_default_image_model(provider_name: str) -> str:
@@ -23,10 +81,10 @@ def _get_default_image_model(provider_name: str) -> str:
         str: Default image model name, or None if not supported
     """
     defaults = {
-        "openai": "dall-e-3",
-        "azure": "dall-e-3",  # Azure uses same models with azure/ prefix
-        "openrouter": "dall-e-3",  # OpenRouter can route to OpenAI models
-        "google": "google/gemini-2.5-flash-image",
+        "openai": "gpt-image-1",
+        "azure": "gpt-image-1",
+        "openrouter": "openai/gpt-image-1",  # OpenRouter can route to OpenAI models
+        "google": "gemini/gemini-2.5-flash-image",
         "vertex_ai": "vertex_ai/imagegeneration@006",
         "bedrock": "bedrock/stability.stable-diffusion-xl-v0",
         "recraft": "recraft/recraftv3",
@@ -35,11 +93,10 @@ def _get_default_image_model(provider_name: str) -> str:
     return defaults.get(provider_name.lower())
 
 
-@frappe.whitelist()
-async def handle_generate_image(
+async def _handle_generate_image_async(
     prompt: str,
     size: str = "1024x1024",
-    quality: str = "standard",
+    quality: str = "auto",
     n: int = 1,
     agent_name: str = None,
     conversation_id: str = None,
@@ -55,7 +112,7 @@ async def handle_generate_image(
     Args:
         prompt: Text description of the image to generate
         size: Image size (1024x1024, 1792x1024, 1024x1792, etc.)
-        quality: Image quality (standard, hd, high, medium, low)
+        quality: Image quality (low, medium, high, auto)
         n: Number of images to generate (1-10)
         agent_name: Automatically passed from context
         conversation_id: Automatically passed from context
@@ -105,18 +162,35 @@ async def handle_generate_image(
         import litellm
         litellm.drop_params = True
 
-        response = await asyncio.to_thread(
-            litellm.image_generation,
-            prompt=prompt,
-            model=normalized_model,
-            n=n,
-            size=size,
-            quality=quality,
-            api_key=api_key
-        )
+        from litellm.exceptions import AuthenticationError
+
+        try:
+            response = await asyncio.to_thread(
+                litellm.image_generation,
+                prompt=prompt,
+                model=normalized_model,
+                n=n,
+                size=size,
+                quality=quality,
+                api_key=api_key
+            )
+        except AuthenticationError as e:
+            frappe.log_error(
+                title="Image Generation Tool",
+                message=f"Provider rejected the API key for '{provider_doc.provider_name}': {e!s}"
+            )
+            return {
+                "success": False,
+                "error": (
+                    f"Image generation failed: the API key configured for provider "
+                    f"'{provider_doc.provider_name}' was rejected. Please check the "
+                    f"provider's API key and try again."
+                )
+            }
 
         # Get conversation_index once if conversation_id exists
         # Each Agent Message needs a unique, sequential conversation_index to maintain order.
+        usage_meta = _extract_usage_metadata(response)
         conversation_index = None
         if conversation_id:
             try:
@@ -230,7 +304,7 @@ async def handle_generate_image(
                         image_bytes,
                         "Agent Message",
                         message_doc.name,
-                        is_private=False,
+                        is_private=True,
                         df="generated_image"
                     )
                 else:
@@ -238,9 +312,9 @@ async def handle_generate_image(
                     saved_file = save_file(
                         filename,
                         image_bytes,
-                        "Agent Conversation",
-                        conversation_id or "Unknown",
-                        is_private=False
+                        "Agent Conversation" if conversation_id else "Agent",
+                        conversation_id or agent_name,
+                        is_private=True
                     )
 
                 # save_file returns a File document object
@@ -298,16 +372,18 @@ async def handle_generate_image(
                     f"Error updating conversation total_messages: {e!s}"
                 )
 
-        if not images:
+        if not images or not any(img.get("file_id") for img in images):
             return {
                 "success": False,
-                "error": "Image generation succeeded but no images were returned"
+                "error": "Image generation completed but no image file could be saved",
+                "usage": usage_meta or None,
             }
 
         return {
             "success": True,
             "images": images,
-            "message": f"Generated {len(images)} image(s) successfully"
+            "message": f"Generated {len(images)} image(s) successfully",
+            "usage": usage_meta or None,
         }
 
     except (frappe.DoesNotExistError, frappe.ValidationError, AttributeError, KeyError, ValueError) as e:
@@ -317,7 +393,52 @@ async def handle_generate_image(
 
 
 @frappe.whitelist()
-async def handle_ocr_document(
+def handle_generate_image(
+    prompt: str,
+    size: str = "1024x1024",
+    quality: str = "auto",
+    n: int = 1,
+    agent_name: str = None,
+    conversation_id: str = None,
+    **kwargs
+):
+    """
+    Generate an image using the agent's configured provider and image generation model.
+
+    Synchronous REST entry point: Frappe's whitelisted-method dispatcher never
+    awaits coroutines, so plain REST callers are served by this shim, which
+    runs the async handler to completion. Internal callers (chat tool loop,
+    doc events) should await ``_handle_generate_image_async`` directly.
+
+    Args:
+        prompt: Text description of the image to generate
+        size: Image size (1024x1024, 1792x1024, 1024x1792, etc.)
+        quality: Image quality (low, medium, high, auto)
+        n: Number of images to generate (1-10)
+        agent_name: Automatically passed from context
+        conversation_id: Automatically passed from context
+
+    Returns:
+        dict: {
+            "success": bool,
+            "images": [{"url": str, "file_id": str}],
+            "message": str
+        }
+    """
+    return _run_coroutine_sync(
+        _handle_generate_image_async(
+            prompt=prompt,
+            size=size,
+            quality=quality,
+            n=n,
+            agent_name=agent_name,
+            conversation_id=conversation_id,
+            **kwargs
+        )
+    )
+
+
+async def _handle_ocr_document_async(
     file_id: str = None,
     file_url: str = None,
     pages: str = None,
@@ -385,6 +506,58 @@ async def handle_ocr_document(
         # Hard OCR failure: retain Error Log for admin attention.
         frappe.log_error(title="OCR Tool", message=f"OCR error: {e!s}")
         return {"success": False, "error": str(e)}
+    except Exception as e:
+        # Provider SDK exceptions (e.g. litellm AuthenticationError) are not
+        # Frappe errors: without this they escape as a raw traceback/500.
+        frappe.log_error(title="OCR Tool", message=f"OCR error: {e!s}")
+        return {"success": False, "error": f"OCR failed: {e!s}"}
+
+
+@frappe.whitelist()
+def handle_ocr_document(
+    file_id: str = None,
+    file_url: str = None,
+    pages: str = None,
+    include_images: bool = False,
+    model: str = None,
+    agent_name: str = None,
+    conversation_id: str = None,
+    create_message: bool = True,
+    **kwargs
+):
+    """
+    Extract text from documents and images using OCR / document parsing.
+
+    Synchronous REST entry point: runs the async handler
+    (``_handle_ocr_document_async``) to completion, since Frappe's
+    whitelisted-method dispatcher never awaits coroutines. Internal callers
+    (chat tool loop, doc events) should await the async handler directly.
+
+    Args:
+        file_id: File document ID (preferred and most reliable)
+        file_url: File URL/path (alternative; supports /files/ and /private/files/)
+        pages: Comma-separated page numbers (e.g., "0,1,2") - PDFs only
+        include_images: Extract embedded images as base64 - PDFs with OCR endpoint only
+        model: Optional OCR/vision model override
+        agent_name: Automatically passed from context
+        conversation_id: Automatically passed from context
+
+    Returns:
+        dict: Same shape as ``_handle_ocr_document_async``.
+    """
+    return _run_coroutine_sync(
+        _handle_ocr_document_async(
+            file_id=file_id,
+            file_url=file_url,
+            pages=pages,
+            include_images=include_images,
+            model=model,
+            agent_name=agent_name,
+            conversation_id=conversation_id,
+            create_message=create_message,
+            **kwargs
+        )
+    )
 
 
 def _get_default_voice(provider_name: str) -> str:
@@ -591,8 +764,7 @@ def _resolve_stt_config(
     return audio_service.resolve_stt_config(agent_name, model=tool_model)
 
 
-@frappe.whitelist()
-async def handle_generate_audio(
+async def _handle_generate_audio_async(
     input: str,
     voice: str = None,
     model: str = None,
@@ -682,6 +854,7 @@ async def handle_generate_audio(
         # Get audio content from response
         # LiteLLM speech() returns HttpxBinaryResponseContent
         audio_bytes = response.content
+        audio_usage_meta = _extract_usage_metadata(response)
 
         # Get conversation_index for message ordering
         conversation_index = None
@@ -758,7 +931,7 @@ async def handle_generate_audio(
                 audio_bytes,
                 "Agent Message",
                 message_doc.name,
-                is_private=False,
+                is_private=True,
                 df="generated_audio"
             )
         else:
@@ -766,9 +939,9 @@ async def handle_generate_audio(
             saved_file = save_file(
                 filename,
                 audio_bytes,
-                "Agent Conversation",
-                conversation_id or "Unknown",
-                is_private=False
+                "Agent Conversation" if conversation_id else "Agent",
+                conversation_id or agent_name,
+                is_private=True
             )
 
         # Get file URL
@@ -833,17 +1006,67 @@ async def handle_generate_audio(
                 "tts_provider": tts_provider_doc.provider_name,
             },
             "message": "Generated audio successfully",
-            "conversation_id": conversation_id
+            "conversation_id": conversation_id,
+            "usage": audio_usage_meta or None
         }
 
     except (frappe.DoesNotExistError, frappe.ValidationError, AttributeError, KeyError, ValueError) as e:
         # Hard provider/tool failure: retain Error Log for admin attention.
         frappe.log_error(title="Audio Generation Tool", message=f"Audio generation error: {e!s}")
         return {"success": False, "error": str(e)}
+    except Exception as e:
+        # Provider SDK exceptions (e.g. litellm AuthenticationError) are not
+        # Frappe errors: without this they escape as a raw traceback/500.
+        frappe.log_error(title="Audio Generation Tool", message=f"Audio generation error: {e!s}")
+        return {"success": False, "error": f"Audio generation failed: {e!s}"}
 
 
 @frappe.whitelist()
-async def handle_transcribe_audio(
+def handle_generate_audio(
+    input: str,
+    voice: str = None,
+    model: str = None,
+    speed: float = 1.0,
+    response_format: str = "mp3",
+    agent_name: str = None,
+    conversation_id: str = None,
+    **kwargs
+):
+    """
+    Generate audio (speech) from text using LiteLLM's speech() function.
+
+    Synchronous REST entry point: runs the async handler
+    (``_handle_generate_audio_async``) to completion, since Frappe's
+    whitelisted-method dispatcher never awaits coroutines. Internal callers
+    (chat tool loop, doc events) should await the async handler directly.
+
+    Args:
+        input: Text to convert to speech (required)
+        voice: Voice to use (e.g., "alloy", "echo", "fable", "onyx", "nova", "shimmer")
+        model: Optional model name (e.g., "tts-1", "tts-1-hd", "gemini-2.5-flash-preview-tts")
+        speed: Speech speed from 0.25 to 4.0 (default: 1.0)
+        response_format: Audio format (mp3, opus, aac, flac, wav, pcm)
+        agent_name: Automatically passed from context
+        conversation_id: Automatically passed from context
+
+    Returns:
+        dict: Same shape as ``_handle_generate_audio_async``.
+    """
+    return _run_coroutine_sync(
+        _handle_generate_audio_async(
+            input=input,
+            voice=voice,
+            model=model,
+            speed=speed,
+            response_format=response_format,
+            agent_name=agent_name,
+            conversation_id=conversation_id,
+            **kwargs
+        )
+    )
+
+
+async def _handle_transcribe_audio_async(
     file_id: str = None,
     file_url: str = None,
     file_path: str = None,
@@ -925,6 +1148,59 @@ async def handle_transcribe_audio(
         # Hard transcription failure: retain Error Log for admin attention.
         frappe.log_error(title="Audio Transcription Tool", message=f"Audio transcription error: {e!s}")
         return {"success": False, "error": str(e)}
+    except Exception as e:
+        # Provider SDK exceptions (e.g. litellm AuthenticationError) are not
+        # Frappe errors: without this they escape as a raw traceback/500.
+        frappe.log_error(title="Audio Transcription Tool", message=f"Audio transcription error: {e!s}")
+        return {"success": False, "error": f"Audio transcription failed: {e!s}"}
+
+
+@frappe.whitelist()
+def handle_transcribe_audio(
+    file_id: str = None,
+    file_url: str = None,
+    file_path: str = None,
+    language: str = None,
+    model: str = None,
+    agent_name: str = None,
+    conversation_id: str = None,
+    **kwargs
+):
+    """
+    Transcribe audio using LiteLLM's transcription function.
+
+    Synchronous REST entry point: runs the async handler
+    (``_handle_transcribe_audio_async``) to completion, since Frappe's
+    whitelisted-method dispatcher never awaits coroutines. Internal callers
+    (chat tool loop, doc events) should await the async handler directly.
+
+    Args:
+        file_id: File document ID (preferred) - File must exist in Frappe
+        file_url: File URL/path (alternative) - e.g., "/files/audio.mp3"
+        file_path: Absolute server path inside an allowed audio import
+               directory (alternative to file_id/file_url)
+        language: Optional language code (e.g., "en", "es", "fr") - ISO 639-1 format
+        model: Optional model name (e.g., "whisper-1", "whisper-large-v3")
+               If not provided, defaults based on provider
+        agent_name: Automatically passed from context
+        conversation_id: Present for context but ignored; this tool does
+            not create messages.
+
+    Returns:
+        dict: Same shape as ``_handle_transcribe_audio_async``.
+    """
+    return _run_coroutine_sync(
+        _handle_transcribe_audio_async(
+            file_id=file_id,
+            file_url=file_url,
+            file_path=file_path,
+            language=language,
+            model=model,
+            agent_name=agent_name,
+            conversation_id=conversation_id,
+            **kwargs
+        )
+    )
 
 
 @frappe.whitelist()

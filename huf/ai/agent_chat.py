@@ -571,7 +571,10 @@ def upload_file_and_process(docname: str, filename: str, b64data: str, agent: st
     # select provider/model based on agent
     if not chat.agent:
          frappe.throw(_("Agent must be selected"))
-    
+
+    agent_doc = frappe.get_doc("Agent", chat.agent)
+    assert_agent_access(agent_doc, user=frappe.session.user)
+
     # Save file
     
     conv_id = conversation or chat.conversation

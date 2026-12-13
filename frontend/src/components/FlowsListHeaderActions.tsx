@@ -4,11 +4,17 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from './ui/button';
 import { useFlowContext } from '../contexts/FlowContext';
 import { toast } from 'sonner';
+import { usePermissions } from '../contexts/PermissionsContext';
 
 export function FlowsListHeaderActions() {
   const navigate = useNavigate();
   const { createFlow } = useFlowContext();
   const [creating, setCreating] = useState(false);
+  const { hasCapability } = usePermissions();
+
+  if (!hasCapability('flows.create')) {
+    return null;
+  }
 
   const handleNewFlow = async () => {
     try {

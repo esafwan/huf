@@ -60,15 +60,6 @@ TRIGGER_FIELD_MAP = (
 	"event_name",
 )
 
-#: Agent Trigger.status -> Automation.status (the two Selects differ).
-AUTOMATION_STATUS_MAP = {
-	"Active": "Active",
-	"Draft": "Draft",
-	"Disabled": "Paused",
-	"Error": "Error",
-}
-
-
 def execute():
 	if not frappe.db.table_exists("Agent Trigger"):
 		return
@@ -143,7 +134,7 @@ def _create_automation(source):
 	# Placeholder; the real snapshot is written below, bypassing sanitisation.
 	automation.instruction = "(migrating)"
 	automation.description = f"Migrated from Agent Trigger '{source.name}'."
-	automation.status = AUTOMATION_STATUS_MAP.get(source.status or "", "Draft")
+	automation.status = "Draft" if source.disabled else "Active"
 	automation.disabled = source.disabled or 0
 	automation.source_system = source.source_system
 	automation.is_virtual = source.is_virtual or 0

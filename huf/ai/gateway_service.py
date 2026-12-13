@@ -10,12 +10,16 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from collections.abc import Mapping
 from typing import Any
 
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import add_to_date, now_datetime
+
+from huf.ai.gateway_adapters.types import GatewayInboundMedia
+from huf.ai.gateway_media import event_media_items
 
 
 MATCH_CONTEXT_KEY = {
@@ -42,6 +46,84 @@ def _redact_payload(value: Any) -> Any:
     if isinstance(value, list):
         return [_redact_payload(item) for item in value]
     return value
+
+
+def _normalize_media_items(context_media: Any) -> list[dict[str, str]]:
+    """JSON-safe media descriptors from an ingest context (adapters may pass
+    ``GatewayInboundMedia`` objects or plain dicts)."""
+    if not context_media:
+        return []
+    items = []
+    for item in context_media:
+        try:
+            if hasattr(item, "as_dict"):
+                item = item.as_dict()
+            elif not isinstance(item, dict):
+                item = GatewayInboundMedia.from_dict(dict(item)).as_dict() if isinstance(item, Mapping) else None
+            if isinstance(item, dict) and item.get("media_id") and item.get("kind"):
+                items.append(
+                    {
+                        "media_id": str(item["media_id"]),
+                        "kind": str(item["kind"]),
+                        "url": str(item.get("url") or ""),
+                        "filename": str(item.get("filename") or ""),
+                        "mime_type": str(item.get("mime_type") or ""),
+                    }
+                )
+        except Exception:
+            continue
+    return items
+
+
+def _prepare_event_media(event, gateway) -> tuple[list[dict], str]:
+    """Download, save (private) and convert the event's inbound attachments
+    into ``run_agent_sync`` files= entries. Failed items become a visible
+    note in the prompt instead of a silent drop. Never raises."""
+    items = event_media_items(event.raw_payload)
+    if not items:
+        return [], ""
+    file_entries = []
+    notes = []
+    try:
+        from huf.ai.gateway_webhook import get_gateway_adapter
+
+        adapter = get_gateway_adapter(gateway)
+    except Exception as exc:
+        frappe.log_error(
+            title="Gateway Inbound Media",
+            message=f"Could not build adapter for {gateway.name}: {exc!s}",
+        )
+        adapter = None
+
+    from huf.ai.gateway_media import attachments_note, save_inbound_media
+
+    for item in items:
+        media = GatewayInboundMedia.from_dict(item)
+        try:
+            data = adapter.fetch_media(media) if adapter else None
+        except Exception as exc:
+            frappe.logger("huf").warning(
+                f"gateway media fetch failed for {media.media_id}: {exc!s}"
+            )
+            data = None
+        entry = save_inbound_media(
+            gateway=event.name,
+            media_id=media.media_id,
+            kind=media.kind,
+            filename=media.filename,
+            mime_type=media.mime_type,
+            data=data,
+        ) if data else None
+        if entry:
+            file_entries.append(entry)
+        else:
+            notes.append(f"attachment {media.filename or media.media_id} could not be retrieved")
+
+    note = ""
+    if notes:
+        note = "\n\n[Note: " + "; ".join(notes) + "]"
+    note += attachments_note(file_entries)
+    return file_entries, note
 
 
 def _binding_matches(binding: dict, context: dict[str, Any]) -> bool:
@@ -377,6 +459,11 @@ def ingest_gateway_event(
     if existing:
         return {"duplicate": True, "event_name": existing}
 
+    media_items = _normalize_media_items(context.get("media"))
+    stored_payload = dict(raw_payload or {})
+    if media_items:
+        stored_payload["_huf_media"] = media_items
+
     event = frappe.get_doc(
         {
             "doctype": "Gateway Event",
@@ -390,7 +477,7 @@ def ingest_gateway_event(
             "conversation_id": str(context.get("conversation_id") or ""),
             "thread_id": str(context.get("thread_id") or ""),
             "message_text": context.get("message_text") or "",
-            "raw_payload": _redact_payload(raw_payload or {}),
+            "raw_payload": _redact_payload(stored_payload),
         }
     )
     try:
@@ -469,9 +556,13 @@ def process_gateway_event(event_name: str) -> dict:
             from huf.ai.agent_integration import run_agent_sync
             from huf.ai.gateway_webhook import send_gateway_reply
 
+            media_entries, media_note = _prepare_event_media(event, gateway)
+            prompt_text = event.message_text + media_note
+
             result = run_agent_sync(
                 agent_name=event.target_agent,
-                prompt=event.message_text,
+                prompt=prompt_text,
+                files=media_entries or None,
                 channel_id=f"gateway:{gateway.name}",
                 external_id=event.thread_id or event.conversation_id or event.sender_id,
                 now=True,

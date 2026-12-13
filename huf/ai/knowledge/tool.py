@@ -121,11 +121,16 @@ def handle_knowledge_search(
 	knowledge_source: Optional[str] = None,
 	top_k: int = 5,
 	filters: Optional[dict] = None,
+	usage: Optional[dict] = None,
 ) -> str:
 	"""
 	Handle knowledge_search tool call from agent.
 
 	Returns formatted search results.
+
+	When ``usage`` (a dict) is supplied, it is filled with
+	{"sources": [...], "chunks": n} describing the results actually returned,
+	so callers (the agent run) can account for tool-invoked knowledge use.
 	"""
 	allowed_sources = _get_allowed_knowledge_sources(agent_name)
 
@@ -171,6 +176,10 @@ def handle_knowledge_search(
 					if diag.get("status"):
 						msg += f" (current status: {diag['status']})"
 			return msg
+
+		if isinstance(usage, dict):
+			usage["sources"] = list(dict.fromkeys(r["source"] for r in results))
+			usage["chunks"] = len(results)
 
 		# Format results
 		output = []

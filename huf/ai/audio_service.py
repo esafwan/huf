@@ -327,13 +327,15 @@ def _find_transcription_model(provider: str) -> str:
     """
     Prefer an AI Model record flagged with the ``Transcription`` modality
     for the given provider over the hardcoded provider default map.
+    Selection is deterministic: alphabetical by ``model_name`` — never by
+    ``modified`` recency, which flips with unrelated record edits.
     """
     try:
         models = frappe.get_all(
             "AI Model",
             filters={"provider": provider, "modalities": ["like", "%Transcription%"]},
             fields=["model_name"],
-            order_by="modified desc",
+            order_by="model_name asc",
             limit=1,
         )
     except frappe.DoesNotExistError:
@@ -646,9 +648,16 @@ def _call_stt_provider(
                 messages=messages,
                 api_key=api_key,
             )
-            return response.choices[0].message.content
         except Exception as e:
             return {"success": False, "error": f"Transcription failed: {e!s}"}
+
+        content = response.choices[0].message.content
+        if content is None:
+            return {
+                "success": False,
+                "error": "Provider call failed: model returned no transcription content",
+            }
+        return content
 
     # Standard transcription handling (OpenAI, Deepgram, Groq, etc.)
     transcription_params = {
@@ -669,11 +678,13 @@ def _call_stt_provider(
             return {"success": False, "error": f"Transcription failed: {e!s}"}
 
     # Extract text from response
-    # LiteLLM transcription returns a dict with 'text' key or object
+    # LiteLLM transcription returns a dict with 'text' key or object.
+    # The provider call itself succeeded here, so an empty/None text is a
+    # genuinely empty transcript (e.g. silence), not a call failure.
     if hasattr(response, "text"):
-        return response.text
+        return response.text or ""
     if isinstance(response, dict):
-        return response.get("text", "")
+        return response.get("text") or ""
     return str(response)
 
 

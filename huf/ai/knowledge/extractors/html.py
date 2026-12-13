@@ -2,6 +2,9 @@
 
 import os
 from html.parser import HTMLParser
+from typing import Optional
+from urllib.parse import urlparse
+
 from . import TextExtractor, ExtractedText
 
 
@@ -38,11 +41,8 @@ class _HTMLTextExtractorParser(HTMLParser):
 class HTMLExtractor(TextExtractor):
 	"""Extractor for HTML files."""
 
-	def extract(self, file_path: str) -> ExtractedText:
-		"""Extract text from HTML file."""
-		with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-			html_content = f.read()
-
+	def _parse_html(self, html_content: str) -> tuple[str, Optional[str]]:
+		"""Parse HTML content into (text, title)."""
 		parser = _HTMLTextExtractorParser()
 		try:
 			parser.feed(html_content)
@@ -52,7 +52,32 @@ class HTMLExtractor(TextExtractor):
 		text = " ".join(parser.text_parts)
 		text = " ".join(text.split())
 
-		title = parser.title or os.path.basename(file_path)
+		return text, parser.title
+
+	def extract(self, file_path: str) -> ExtractedText:
+		"""Extract text from HTML file."""
+		with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+			html_content = f.read()
+
+		text, title = self._parse_html(html_content)
+
+		return ExtractedText(
+			text=text,
+			title=title or os.path.basename(file_path),
+			metadata={"file_type": "html"},
+		)
+
+	def extract_from_content(self, content: str, source_url: Optional[str] = None) -> ExtractedText:
+		"""Extract text from an HTML string (e.g. content fetched from a URL).
+
+		Accepts an optional source URL so that, when the HTML has no <title>,
+		the URL's domain is used as the title (mirroring URLExtractor).
+		"""
+		text, title = self._parse_html(content or "")
+
+		if not title and source_url:
+			parsed = urlparse(source_url)
+			title = parsed.netloc or source_url
 
 		return ExtractedText(
 			text=text,

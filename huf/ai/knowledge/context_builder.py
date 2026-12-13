@@ -22,7 +22,9 @@ def build_knowledge_context(
 		max_tokens: Maximum tokens for knowledge context
 	
 	Returns:
-		Dict with 'context_text', 'sources_used', 'chunks_used'
+		Dict with 'context_text', 'sources_used', 'chunks_used', and
+		'skipped' (list of {source, reason, detail} for Mandatory sources
+		that were skipped due to permission denial or query-time failure).
 	"""
 	mandatory_sources = get_mandatory_knowledge(agent_name)
 
@@ -31,41 +33,107 @@ def build_knowledge_context(
 		mandatory_sources += get_mandatory_skill_knowledge(agent_name)
 	except Exception:
 		pass
-	
+
 	if not mandatory_sources:
 		return {
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
+			"skipped": [],
 		}
-	
+
 	all_chunks = []
 	sources_used = []
-	
+	skipped_sources = []
+
 	for source_config in mandatory_sources:
 		source_name = source_config["knowledge_source"]
 		max_chunks = source_config["max_chunks"]
-		
+
 		try:
+			permission_denied = not frappe.has_permission("Knowledge Source", "read", source_name)
+		except frappe.DoesNotExistError:
+			# Dangling Mandatory link (Knowledge Source deleted): surface it
+			# instead of failing the whole agent run.
+			skipped_sources.append({
+				"source": source_name,
+				"reason": "not_found",
+				"detail": "Mandatory Knowledge Source no longer exists.",
+			})
+			continue
+		if permission_denied:
+			skipped_sources.append({
+				"source": source_name,
+				"reason": "permission_denied",
+				"detail": "Caller lacks read permission on this Mandatory Knowledge Source.",
+			})
+			continue
+
+		try:
+			search_errors = []
 			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
-				ignore_permissions=True,  # Agent has explicit knowledge linkage
+				ignore_permissions=True,  # read permission verified above
+				error_sink=search_errors,
 			)
-			
+			skipped_sources.extend(search_errors)
+
 			if results:
 				all_chunks.extend(results)
 				sources_used.append(source_name)
-				
+			elif not search_errors:
+				# Belt-and-suspenders (T-06): for similarity/vector backends,
+				# a Mandatory source with chunks indexed should not silently
+				# return zero results with no exception raised -- unlike
+				# keyword (FTS) search, a vector query always returns its
+				# nearest top_k regardless of true relevance, so a genuine
+				# empty result there means the query itself failed (e.g. an
+				# embedding call that fails without propagating under
+				# certain process states) rather than "no matching content".
+				# Scoped to vector-type backends only: FTS legitimately
+				# returns zero rows when no term matches, which is correct
+				# behaviour and must not be flagged.
+				source_info = frappe.db.get_value(
+					"Knowledge Source", source_name, ["total_chunks", "knowledge_type"], as_dict=True
+				)
+				vector_backends = {
+					"sqlite_vec", "sqlite_hybrid", "chroma", "pgvector",
+					"redis", "zvec", "weaviate", "faiss", "pinecone",
+				}
+				if (
+					source_info
+					and source_info.total_chunks
+					and source_info.knowledge_type in vector_backends
+				):
+					skipped_sources.append({
+						"source": source_name,
+						"reason": "empty_result_suspected_failure",
+						"detail": (
+							f"Source has {source_info.total_chunks} indexed chunk(s) on a "
+							f"'{source_info.knowledge_type}' backend but the query returned "
+							"zero results with no exception raised; this may indicate a "
+							"silent backend/provider failure rather than a genuine no-match "
+							"(a similarity search should always return its nearest matches "
+							"when the index is non-empty)."
+						),
+					})
+
 		except Exception as e:
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge context error for {source_name}")
-	
+			skipped_sources.append({
+				"source": source_name,
+				"reason": "query_error",
+				"detail": str(e),
+			})
+
 	if not all_chunks:
 		return {
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
+			"skipped": skipped_sources,
 		}
 	
 	# Build context text with source attribution
@@ -96,6 +164,7 @@ def build_knowledge_context(
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
+		"skipped": skipped_sources,
 	}
 
 

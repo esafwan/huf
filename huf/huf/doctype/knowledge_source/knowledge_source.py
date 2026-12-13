@@ -146,6 +146,22 @@ class KnowledgeSource(Document):
 			except Exception:
 				pass
 
+		input_names = frappe.get_all("Knowledge Input", filters={"knowledge_source": self.name}, pluck="name")
+		if input_names and self.knowledge_type:
+			try:
+				from huf.ai.knowledge.backends import get_backend
+				from huf.ai.knowledge.indexer import _build_backend_config
+
+				backend = get_backend(self.knowledge_type)()
+				backend.initialize(self.name, _build_backend_config(self))
+				for input_name in input_names:
+					backend.delete_chunks(input_name)
+			except Exception as e:
+				frappe.log_error(
+					title="Knowledge Source Trash Cleanup Error",
+					message=f"Error deleting vector chunks for source {self.name}: {e!s}",
+				)
+
 		# Delete all related inputs
 		frappe.db.delete("Knowledge Input", {"knowledge_source": self.name})
 
@@ -160,7 +176,7 @@ def rebuild_index(knowledge_source: str):
 	doc.save()
 
 	frappe.enqueue(
-		rebuild_knowledge_index,
+		_rebuild_and_refresh_status,
 		queue="long",
 		knowledge_source=knowledge_source,
 		job_id=f"rebuild_index_{knowledge_source}",
@@ -168,6 +184,30 @@ def rebuild_index(knowledge_source: str):
 	)
 
 	return {"status": "queued", "message": _("Index rebuild has been queued")}
+
+
+def _rebuild_and_refresh_status(knowledge_source: str):
+	from huf.ai.knowledge.indexer import rebuild_knowledge_index
+
+	rebuild_knowledge_index(knowledge_source)
+
+	doc = frappe.get_doc("Knowledge Source", knowledge_source)
+	errored = frappe.get_all(
+		"Knowledge Input",
+		filters={"knowledge_source": knowledge_source, "status": "Error"},
+		fields=["name", "error_message"],
+		order_by="modified asc",
+	)
+	if errored:
+		doc.status = "Error"
+		doc.error_message = _("Input {0} failed: {1}").format(
+			errored[0].name, (errored[0].error_message or "")[:400]
+		)
+	else:
+		doc.status = "Ready"
+		doc.error_message = None
+	doc.save(ignore_permissions=True)
+	frappe.db.commit()
 
 
 @frappe.whitelist()
@@ -182,25 +222,23 @@ def test_search(knowledge_source: str, query: str, top_k: int = 5):
 
 @frappe.whitelist()
 def test_connection(knowledge_source: str):
-	"""Test pgvector connection and embedding config for a Knowledge Source."""
+	"""Test backend connection and embedding config for a Knowledge Source."""
 	doc = frappe.get_doc("Knowledge Source", knowledge_source)
 
 	results = {}
 
-	# Test pgvector connection
-	if doc.knowledge_type == "pgvector":
+	# Ping the configured vector/storage backend
+	if doc.knowledge_type:
 		try:
-			from huf.ai.knowledge.backends.pgvector_backend import PGVectorBackend
-
-			backend = PGVectorBackend()
+			from huf.ai.knowledge.backends import get_backend
 			from huf.ai.knowledge.indexer import _build_backend_config
 
-			config = _build_backend_config(doc)
-			backend.initialize(knowledge_source, config)
+			backend = get_backend(doc.knowledge_type)()
+			backend.initialize(doc.name, _build_backend_config(doc))
 			stats = backend.get_stats()
-			results["pgvector"] = {"status": "ok", "chunk_count": stats.get("chunk_count", 0)}
+			results[doc.knowledge_type] = {"status": "ok", "chunk_count": stats.get("chunk_count", 0)}
 		except Exception as e:
-			results["pgvector"] = {"status": "error", "message": str(e)[:300]}
+			results[doc.knowledge_type] = {"status": "error", "message": str(e)[:300]}
 
 	# Test embedding config
 	if doc.embedding_model:
@@ -217,6 +255,13 @@ def test_connection(knowledge_source: str):
 			results["embedding"] = {"status": "ok", "dimension": len(embedding)}
 		except Exception as e:
 			results["embedding"] = {"status": "error", "message": str(e)[:300]}
+
+	if not results:
+		return {
+			"success": False,
+			"results": results,
+			"message": _("Nothing to check — no backend or embedding model is configured"),
+		}
 
 	all_ok = all(v["status"] == "ok" for v in results.values())
 	return {

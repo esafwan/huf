@@ -2560,6 +2560,21 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                                     tc_doc.tool_result = result_content
                                                 else:
                                                     tc_doc.tool_result = {"output": str(result_content)[:140000]}
+                                                # Provider-reported cost/token metadata
+                                                # (image/audio generation) lands on the
+                                                # record so spend is auditable.
+                                                try:
+                                                    from huf.ai.tool_invocation import _extract_usage_fields
+
+                                                    usage_fields = _extract_usage_fields(
+                                                        tc_doc.tool_result
+                                                        if isinstance(tc_doc.tool_result, dict)
+                                                        else {}
+                                                    )
+                                                    for key, value in usage_fields.items():
+                                                        setattr(tc_doc, key, value)
+                                                except Exception:
+                                                    pass
                                                 # Tool-call audit records are updated by the provider
                                                 # during execution. Authenticated users use standard
                                                 # permissions; Guest/system paths bypass permissions.

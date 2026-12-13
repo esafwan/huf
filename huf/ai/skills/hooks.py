@@ -167,6 +167,16 @@ def get_skills_by_app(apps_to_scan=None, use_cache=True) -> dict[str, list[dict[
     return skills_by_app
 
 
+def require_skill_admin() -> None:
+    """Raise ``frappe.PermissionError`` unless the caller is a System Manager.
+
+    The ``Skill`` DocType grants create/write only to the System Manager role,
+    so all skill-import and sync endpoints must enforce the same rule.
+    """
+    if "System Manager" not in frappe.get_roles():
+        raise frappe.PermissionError(_("You need the System Manager role to manage skills."))
+
+
 def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
     """Sync skills exposed by installed apps via ``huf_skills`` hooks.
 
@@ -178,6 +188,8 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
     Returns:
         dict: Summary of synced skills and any errors.
     """
+    require_skill_admin()
+
     if isinstance(apps_to_scan, str):
         apps_to_scan = [apps_to_scan]
 

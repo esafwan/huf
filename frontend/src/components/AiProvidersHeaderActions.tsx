@@ -1,9 +1,15 @@
 import { Plus } from 'lucide-react';
 import { Button } from './ui/button';
 import { useAiProviders } from '../contexts/AiProvidersContext';
+import { usePermissions } from '../contexts/PermissionsContext';
 
 export function AiProvidersHeaderActions() {
   const { onAddProvider } = useAiProviders();
+  const { hufRole } = usePermissions();
+
+  if (hufRole !== 'Huf Admin') {
+    return null;
+  }
 
   return (
     <Button variant="display" onClick={onAddProvider} size="sm">

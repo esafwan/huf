@@ -18,10 +18,12 @@ def get_search_diagnostics(source_names: List[str]) -> List[Dict[str, Any]]:
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
 			reason = None
-			if source.status != "Ready":
+			if source.status not in ("Ready", "Error"):
 				reason = _("status is {0} (index not ready). Run 'Rebuild Index' or ensure Knowledge Inputs are processed.").format(
 					source.status
 				)
+			elif source.status == "Error":
+				reason = _("status is Error; chunks from healthy Inputs remain searchable")
 			elif source.disabled:
 				reason = _("knowledge source is disabled")
 			elif not frappe.has_permission("Knowledge Source", "read", source_name):
@@ -48,6 +50,7 @@ def knowledge_search(
 	top_k: int = 5,
 	filters: Optional[Dict[str, Any]] = None,
 	ignore_permissions: bool = False,
+	error_sink: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
 	"""
 	Search for relevant knowledge chunks.
@@ -61,6 +64,9 @@ def knowledge_search(
 		top_k: Maximum results per source
 		filters: Additional filters (reserved for future use)
 		ignore_permissions: When True (e.g. from agent context), skip permission check
+		error_sink: Internal accumulator (list); per-source query-time failures are
+			appended as {source, reason, detail} so callers (e.g. the Mandatory
+			knowledge path) can surface them instead of silently dropping them
 
 	Returns:
 		List of chunk results with text, title, score, and source
@@ -84,8 +90,11 @@ def knowledge_search(
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
 
-			# Check if source is ready
-			if source.status != "Ready":
+			# Check if source is searchable. A Source with some failed Inputs
+			# stays searchable (T-03): chunks from Inputs in Error are
+			# excluded below, so only sources still being built/disabled are
+			# skipped outright.
+			if source.status not in ("Ready", "Error"):
 				continue
 
 			if source.disabled:
@@ -94,15 +103,37 @@ def knowledge_search(
 			# Ensure user has access to this Knowledge Source (unless agent context)
 			if not ignore_permissions and not frappe.has_permission("Knowledge Source", "read", source_name):
 				continue
-			
+
+			# Per-Input status gate (T-03): collect Inputs that failed
+			# processing so their stale chunks (if any remain) are excluded
+			# while healthy Inputs keep serving results.
+			failed_input_ids = set(
+				frappe.get_all(
+					"Knowledge Input",
+					filters={"knowledge_source": source_name, "status": "Error"},
+					pluck="name",
+				)
+			)
+
 			# Initialize backend
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
 			backend.initialize(source_name, _build_backend_config(source))
-			
+
 			# Search
 			results = backend.search(query, top_k=top_k, filters=filters)
-			
+
+			# Drop chunks belonging to failed Inputs (T-03). Backends expose
+			# the input id on chunk metadata (e.g. pgvector
+			# metadata_->>'input_id'); SQLite FTS surfaces it as result.source.
+			if failed_input_ids:
+				results = [
+					result
+					for result in results
+					if (result.metadata or {}).get("input_id", result.source)
+					not in failed_input_ids
+				]
+
 			# Add source information
 			for result in results:
 				all_results.append({
@@ -120,6 +151,12 @@ def knowledge_search(
 			
 		except Exception as e:
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
+			if isinstance(error_sink, list):
+				error_sink.append({
+					"source": source_name,
+					"reason": "query_error",
+					"detail": str(e),
+				})
 			continue
 	
 	# Sort by score across all sources

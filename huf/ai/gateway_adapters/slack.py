@@ -16,11 +16,14 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Mapping
 
+import frappe
+
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
     GatewayCapabilities,
     GatewayCredentialField,
     GatewayCredentialSchema,
+    GatewayInboundMedia,
     GatewayInboundRequest,
     GatewayReply,
     NormalizedGatewayEvent,
@@ -31,6 +34,11 @@ from huf.ai.gateway_adapters.types import (
 def _httpx_post(url: str, *, headers: dict, json_data: Mapping[str, Any], timeout: int) -> Any:
     import httpx
     return httpx.post(url, headers=headers, json=json_data, timeout=timeout)
+
+
+def _httpx_get(url: str, *, headers: dict, timeout: int) -> Any:
+    import httpx
+    return httpx.get(url, headers=headers, timeout=timeout)
 
 
 class SlackGatewayAdapter(GatewayAdapter):
@@ -64,6 +72,26 @@ class SlackGatewayAdapter(GatewayAdapter):
 
     def normalize_inbound(self, request: GatewayInboundRequest) -> NormalizedGatewayEvent:
         raise NotImplementedError("Slack inbound is handled by slack_events.py")
+
+    def fetch_media(self, media: GatewayInboundMedia) -> bytes | None:
+        """Download a Slack file share. Slack's url_private URLs require the
+        bot token as a Bearer header."""
+        if not media.url:
+            return None
+        try:
+            response = _httpx_get(
+                media.url,
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=60,
+            )
+            if response.status_code == 200:
+                return response.content
+            frappe.logger("huf").warning(
+                f"Slack fetch_media: download failed ({response.status_code}) for {media.media_id}"
+            )
+        except Exception as exc:
+            frappe.logger("huf").warning(f"Slack fetch_media error for {media.media_id}: {exc!s}")
+        return None
 
     def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
         """Send a Slack chat.postMessage reply."""

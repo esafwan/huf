@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from huf.ai.agent_hooks import clear_doc_event_agents_cache
-from frappe.utils import now_datetime
+from frappe.utils import cint, now_datetime
 from huf.ai.agent_integration import run_agent_sync 
 import random
 
@@ -123,6 +123,15 @@ class Agent(Document):
         if self.enable_prompt_caching:
             self._validate_prompt_caching()
 
+        if self.max_upload_size_mb:
+            site_max_file_size = cint(frappe.conf.get("max_file_size")) or 10
+            if self.max_upload_size_mb > site_max_file_size:
+                frappe.msgprint(
+                    _(
+                        "Max Upload Size (MB) is set to {0}, but the site-level max_file_size is {1} MB. The effective upload limit for this agent is {1} MB unless the site config is raised."
+                    ).format(self.max_upload_size_mb, site_max_file_size),
+                    indicator="orange",
+                )
         self._validate_advanced_models()
         self._validate_skills()
         self._validate_starter_prompts()

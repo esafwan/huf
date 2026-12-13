@@ -20,6 +20,7 @@ from huf.ai.gateway_adapters.types import (
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
+	GatewayInboundMedia,
 	GatewayInboundRequest,
 	GatewayReply,
 	NormalizedGatewayEvent,
@@ -125,7 +126,33 @@ class MessengerGatewayAdapter(GatewayAdapter):
 		provider_event_id = str(message.get("mid") or f"{sender_id}:{event.get('timestamp')}")
 		message_text = str(message.get("text") or "")
 
-		if not message_text and "attachments" in message:
+		media_items: list[GatewayInboundMedia] = []
+		for idx, attachment in enumerate(message.get("attachments") or []):
+			att_type = str(attachment.get("type") or "")
+			att_payload = attachment.get("payload") or {}
+			att_url = str(att_payload.get("url") or "")
+			if att_url:
+				kind = {
+					"image": "image",
+					"audio": "audio",
+					"video": "video",
+					"file": "document",
+					"fallback": "document",
+				}.get(att_type, "document")
+				media_items.append(
+					GatewayInboundMedia(
+						media_id=str(attachment.get("attachment_id") or f"{provider_event_id}:{idx}"),
+						kind=kind,
+						url=att_url,
+						filename=str(att_payload.get("name") or "") or f"{kind}_{idx}",
+						mime_type=str(att_payload.get("mime_type") or ""),
+					)
+				)
+		if not message_text and media_items:
+			message_text = f"[sent {len(media_items)} attachment(s)]"
+		elif not message_text and message.get("attachments"):
+			# Attachments with no downloadable URL (e.g. location type):
+			# keep the explicit placeholder so the text is never silently empty.
 			att_type = message["attachments"][0].get("type", "attachment")
 			message_text = f"[{att_type} attachment]"
 
@@ -137,7 +164,16 @@ class MessengerGatewayAdapter(GatewayAdapter):
 			thread_id=str(message["reply_to"]["mid"]) if message.get("reply_to") else None,
 			is_room=False,
 			raw_payload=payload,
+			media=tuple(media_items),
 		)
+
+	def fetch_media(self, media: GatewayInboundMedia) -> bytes | None:
+		"""Download a Messenger/Instagram attachment from its signed CDN URL."""
+		if not media.url:
+			return None
+		from huf.ai.gateway_media import download_bytes
+
+		return download_bytes(media.url)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
 		"""Send outbound text message via Meta Graph API for Facebook Messenger."""

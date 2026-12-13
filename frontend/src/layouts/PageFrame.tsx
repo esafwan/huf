@@ -63,7 +63,7 @@ export function PageFrame({
         {showHeadBar && (
           <div className="h-[52px] shrink-0 flex items-center justify-between gap-4 px-6">
             <div className="flex items-center gap-3 min-w-0">
-              {chrome && (
+              {chrome && chrome.ownsChrome && (
                 <>
                   {chrome.railToggle}
                   {chrome.ancestryCrumb}

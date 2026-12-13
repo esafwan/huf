@@ -20,6 +20,12 @@ from huf.ai.handlers.crud import *
 from huf.ai.handlers.crud import _sanitize_for_doctype
 from huf.ai.handlers.media import *
 from huf.ai.handlers.media import _resolve_tts_config
+from huf.ai.handlers.media import (
+    _handle_generate_audio_async as handle_generate_audio,
+    _handle_generate_image_async as handle_generate_image,
+    _handle_ocr_document_async as handle_ocr_document,
+    _handle_transcribe_audio_async as handle_transcribe_audio,
+)
 from huf.ai.tool_invocation import (
     CLIENT_SIDE_TOOL_FUNCTION_PATH,
     CLIENT_SIDE_TOOL_TYPE,

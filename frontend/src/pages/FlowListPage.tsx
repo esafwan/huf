@@ -4,6 +4,7 @@ import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, GridView, ItemCard, EmptyState } from '../components/dashboard';
 import { ExperimentalBadge } from '../components/common/ExperimentalBadge';
 import { usePageData } from '../hooks/dashboard/usePageData';
+import { useDocWritePermissions } from '../hooks/useDocWritePermissions';
 
 import { FlowMetadata } from '../types/flow.types';
 import { useNavigate } from 'react-router-dom';
@@ -49,6 +50,10 @@ function FlowListPage() {
   const navigate = useNavigate();
   const { setActiveFlow, createFlow } = useFlowContext();
   const [showSettings, setShowSettings] = useState(false);
+  const writePermissions = useDocWritePermissions(['Flow Definition']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const flowFlags = writePermissions['Flow Definition'];
+  const canWrite = flowFlags ? (flowFlags.write || flowFlags.create) : true;
 
   // Memoize fetchFn with NO dependencies to prevent ANY re-renders
   const fetchFn = useCallback(async () => {
@@ -128,6 +133,10 @@ function FlowListPage() {
   };
 
   const handleNewFlow = async () => {
+    if (!canWrite) {
+      toast.error("You don't have permission to create flows");
+      return;
+    }
     try {
       const newFlow = await createFlow('New Flow', 'Uncategorized');
       navigate(`/flows/${newFlow.id}`);
@@ -190,7 +199,7 @@ function FlowListPage() {
               icon={Workflow}
               title="No flows"
               description="Create flows to automate your tasks."
-              action={{ label: 'New flow', onClick: handleNewFlow }}
+              action={canWrite ? { label: 'New flow', onClick: handleNewFlow } : undefined}
             />
           )
         }

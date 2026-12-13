@@ -65,7 +65,7 @@ def _inbound_request():
 
 
 def _event_context(event) -> dict[str, Any]:
-	return {
+	context = {
 		"sender_id": event.sender_id,
 		"conversation_id": event.conversation_id,
 		"thread_id": event.thread_id,
@@ -74,6 +74,13 @@ def _event_context(event) -> dict[str, Any]:
 		"mentioned": event.mentioned,
 		"display_name": getattr(event, "display_name", "") or "",
 	}
+	# Advertised inbound attachments (WhatsApp voice notes, photos, documents
+	# etc.) flow through so ingest_gateway_event can stash them for download
+	# at execution time.
+	media = getattr(event, "media", ()) or ()
+	if media:
+		context["media"] = [item.as_dict() if hasattr(item, "as_dict") else dict(item) for item in media]
+	return context
 
 
 def _text_response(value: str) -> None:

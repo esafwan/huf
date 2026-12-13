@@ -118,6 +118,11 @@ class AgentManager:
         # mcp). Populated by _setup_tools() and read by compute_tools_breakdown()
         # at the two agent_integration call sites — see context_segments.py.
         self.tool_sources = {}
+        # Knowledge sources/chunks retrieved via Optional/tool-invoked
+        # knowledge_search calls during this run (see knowledge/tool.py);
+        # merged into Agent Run.knowledge_sources_used/chunks_injected after
+        # the tool loop so usage accounting covers Optional knowledge too.
+        self.knowledge_tool_usage = {"sources": [], "chunks": 0}
         self._setup_client()
         self._setup_tools()
 
@@ -265,12 +270,20 @@ class AgentManager:
                 @function_tool
                 def knowledge_search_tool(query: str, knowledge_source: str = None, top_k: int = 5) -> str:
                     """Search the agent's knowledge base for relevant information."""
-                    return handle_knowledge_search(
+                    usage = {}
+                    result = handle_knowledge_search(
                         agent_name=self.agent_doc.agent_name,
                         query=query,
                         knowledge_source=knowledge_source,
                         top_k=top_k,
+                        usage=usage,
                     )
+                    if usage.get("chunks"):
+                        self.knowledge_tool_usage["sources"] = list(dict.fromkeys(
+                            self.knowledge_tool_usage["sources"] + usage.get("sources", [])
+                        ))
+                        self.knowledge_tool_usage["chunks"] += usage["chunks"]
+                    return result
                 self.tools.append(knowledge_search_tool)
                 self.tool_sources[knowledge_search_tool.name] = "knowledge"
 
@@ -803,6 +816,16 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                             val = val[:140000]
                         update_data["tool_result"] = {"output": val}
 
+                    if isinstance(result, dict):
+                        # Provider-reported cost/token metadata (image/audio
+                        # generation, T-27) — same extraction used by the
+                        # flow-executor path in tool_invocation.py, so both
+                        # paths populate Agent Tool Call consistently.
+                        from huf.ai.tool_invocation import _extract_usage_fields
+                        usage_fields = _extract_usage_fields(result)
+                        if usage_fields:
+                            update_data.update(usage_fields)
+
                 if error:
                     update_data["status"] = "Failed"
                     update_data["error_message"] = error
@@ -1120,9 +1143,48 @@ def _link_preexisting_user_message(conversation_name: str, run_name: str):
 		frappe.db.set_value("Agent Message", msg_name, "agent_run", run_name, update_modified=False)
 
 
+def _validate_agent_files(files, model_name):
+    """Resolve ``files=`` entries and enforce the target model's declared modalities.
+
+    Returns a list of per-file error dicts, or None when every entry resolves
+    cleanly. Mirrors the OCR/Vision gate used by the chat upload paths.
+    """
+    if not files:
+        return None
+    if not isinstance(files, list):
+        return [{"file": None, "error": _("files must be a list of file references.")}]
+
+    modalities = (frappe.db.get_value("AI Model", model_name, "modalities") or "") if model_name else ""
+    supported = {m.strip() for m in modalities.split(",") if m.strip()}
+
+    from huf.ai.ocr_engine import _resolve_file_doc
+
+    errors = []
+    for entry in files:
+        if not isinstance(entry, dict):
+            errors.append({"file": str(entry), "error": _("files entry must be an object.")})
+            continue
+        file_id = entry.get("file_id")
+        file_url = entry.get("file_url")
+        if not file_id and not file_url:
+            errors.append({"file": None, "error": _("files entry must include file_id or file_url.")})
+            continue
+        try:
+            _resolve_file_doc(file_id=file_id, file_url=file_url)
+        except ValueError as e:
+            errors.append({"file": file_id or file_url, "error": str(e)})
+            continue
+        if entry.get("is_image") and "Vision" not in supported:
+            errors.append({
+                "file": file_id or file_url,
+                "error": _("Model '{0}' does not support the Vision modality required for image files.").format(model_name),
+            })
+    return errors or None
+
+
 @frappe.whitelist(allow_guest=True)
 def run_agent_sync(
-    agent_name: str,
+    agent_name: str = None,
     prompt: str = None,
     provider : str = None,
     model : str = None,
@@ -1146,8 +1208,11 @@ def run_agent_sync(
     project: str = None,
 ):
 
+    # Explicit default at the signature above (agent_name: str = None) so a
+    # missing/empty agent_name reaches this handled check instead of failing
+    # Frappe's whitelist argument binding with a raw 500 TypeError.
     if not agent_name:
-        frappe.throw(_("Agent Name is required"))
+        frappe.throw(_("Agent Name is required"), frappe.ValidationError)
     if not channel_id:
         channel_id = "api"
 
@@ -1185,6 +1250,15 @@ def run_agent_sync(
         model=model,
         provider=provider,
     )
+
+    file_errors = _validate_agent_files(files, resolved_model)
+    if file_errors:
+        return {
+            "response_mode": "inline",
+            "success": False,
+            "error": _("One or more files could not be attached to this run."),
+            "file_errors": file_errors,
+        }
 
     conv_manager = ConversationManager(
         agent_name=agent_name,
@@ -1320,6 +1394,7 @@ def run_agent_sync(
         _emit_run_lifecycle_event(run_doc, conversation, "queued")
         safe_commit()
         return {
+            "response_mode": "queued",
             "success": True,
             "queued": True,
             "status": "Queued",
@@ -1390,7 +1465,12 @@ def run_agent_sync(
             _link_preexisting_user_message(conversation.name, run_doc.name)
         safe_commit()
 
-        return _execute_agent_run(**execution_kwargs)
+        result = _execute_agent_run(**execution_kwargs)
+        # T-55: tag the shape so callers can self-identify the response mode
+        # without inspecting the Agent's run_immediately config out-of-band.
+        if isinstance(result, dict):
+            result["response_mode"] = "inline"
+        return result
     finally:
         heartbeat.stop()
         try:
@@ -1429,7 +1509,7 @@ def get_agent_run_status(agent_run_id: str):
     run = frappe.db.get_value(
         "Agent Run",
         agent_run_id,
-        ["name", "agent", "status", "response", "error_message", "conversation"],
+        ["name", "agent", "status", "response", "error_message", "conversation", "knowledge_sources_skipped"],
         as_dict=True,
     )
     if not run:
@@ -1447,7 +1527,15 @@ def get_agent_run_status(agent_run_id: str):
             order_by="creation desc",
         )
 
-    return {
+    knowledge_skipped = []
+    if run.get("knowledge_sources_skipped"):
+        try:
+            knowledge_skipped = json.loads(run["knowledge_sources_skipped"]) or []
+        except (TypeError, ValueError):
+            knowledge_skipped = []
+
+    payload = {
+        "response_mode": "status",
         "success": True,
         "queued": run.status in ("Queued", "Started"),
         "status": run.status,
@@ -1458,6 +1546,9 @@ def get_agent_run_status(agent_run_id: str):
         "agent": run.agent,
         "agent_message_id": agent_message_id,
     }
+    if knowledge_skipped:
+        payload["knowledge_sources_skipped"] = knowledge_skipped
+    return payload
 
 
 def _update_agent_run_stats(agent_name):
@@ -1743,6 +1834,10 @@ def _execute_agent_run(
         else:
             enhanced_prompt = base_prompt
 
+        knowledge_skipped = (knowledge_context or {}).get("skipped") or []
+        if knowledge_skipped:
+            run_doc.db_set("knowledge_sources_skipped", json.dumps(knowledge_skipped))
+
         from huf.ai.context_segments import (
             compute_segment_tokens,
             compute_prefix_breakpoints,
@@ -1958,6 +2053,17 @@ def _execute_agent_run(
                         },
                         user=frappe.session.user,
                     )
+
+        tool_usage = getattr(manager, "knowledge_tool_usage", None) or {}
+        if tool_usage.get("sources") or tool_usage.get("chunks"):
+            merged_sources = list((knowledge_context or {}).get("sources_used") or [])
+            for tool_source in tool_usage.get("sources", []):
+                if tool_source not in merged_sources:
+                    merged_sources.append(tool_source)
+            run_doc.db_set({
+                "knowledge_sources_used": json.dumps(merged_sources),
+                "chunks_injected": len((knowledge_context or {}).get("chunks_used") or []) + tool_usage.get("chunks", 0),
+            })
 
         final_output = getattr(result, "final_output", str(result))
         usage = getattr(result, "usage", None)
@@ -2252,7 +2358,7 @@ def _execute_agent_run(
         except (TypeError, ValueError):
             pass
 
-        return {
+        success_payload = {
             "success": True,
             "response": final_output,
             "client_side_tool_calls": client_side_tool_calls,
@@ -2262,6 +2368,10 @@ def _execute_agent_run(
             "conversation_id": conversation.name,
             "session_id": conv_manager.session_id
         }
+        knowledge_skipped = (knowledge_context or {}).get("skipped") or []
+        if knowledge_skipped:
+            success_payload["knowledge_sources_skipped"] = knowledge_skipped
+        return success_payload
 
     except ProviderUnavailableError as e:
         # Provider-level failure (connection refused, model not pulled, bad
@@ -3005,6 +3115,10 @@ async def run_agent_stream(
         else:
             enhanced_prompt = base_prompt
 
+        knowledge_skipped = (knowledge_context or {}).get("skipped") or []
+        if knowledge_skipped:
+            run_doc.db_set("knowledge_sources_skipped", json.dumps(knowledge_skipped))
+
         from huf.ai.context_segments import (
             compute_segment_tokens,
             compute_prefix_breakpoints,
@@ -3330,6 +3444,17 @@ async def run_agent_stream(
                         stream_run_update["reasoning_snapshot"] = r_snap_stream
 
                     frappe.db.set_value("Agent Run", run_doc.name, stream_run_update, update_modified=True)
+
+                    tool_usage = getattr(manager, "knowledge_tool_usage", None) or {}
+                    if tool_usage.get("sources") or tool_usage.get("chunks"):
+                        merged_sources = list((knowledge_context or {}).get("sources_used") or [])
+                        for tool_source in tool_usage.get("sources", []):
+                            if tool_source not in merged_sources:
+                                merged_sources.append(tool_source)
+                        run_doc.db_set({
+                            "knowledge_sources_used": json.dumps(merged_sources),
+                            "chunks_injected": len((knowledge_context or {}).get("chunks_used") or []) + tool_usage.get("chunks", 0),
+                        })
                     safe_commit()
 
                     # Handle Sub-Agent Success Lifecycle Hook

@@ -26,9 +26,9 @@ interface KnowledgeSourceHeaderProps {
   fromAgent?: string;
   onSave: () => void;
   onCancel?: () => void;
-  onRebuildIndex: () => void;
+  onRebuildIndex?: () => void;
   onRefresh: () => void;
-  onOpenInputs: () => void;
+  onOpenInputs?: () => void;
 }
 
 export function KnowledgeSourceHeader({
@@ -91,7 +91,7 @@ export function KnowledgeSourceHeader({
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </Button>
         )}
-        {!isNew && (
+        {!isNew && onOpenInputs && (
           <Button
             variant="outline"
             size="sm"
@@ -102,7 +102,7 @@ export function KnowledgeSourceHeader({
             Knowledge inputs
           </Button>
         )}
-        {!isNew && (
+        {!isNew && onRebuildIndex && (
           <Button
             variant="outline"
             size="sm"

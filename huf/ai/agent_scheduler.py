@@ -85,6 +85,10 @@ def _submit_batch_job_for_trigger(t, agent, prompt):
 def run_scheduled_agents():
 	if automation_runtime_is_new():
 		return
+	_run_due_legacy_schedule_triggers()
+
+
+def _run_due_legacy_schedule_triggers():
 	now = now_datetime().replace(microsecond=0)
 
 	if frappe.session.user != "Administrator" and not frappe.has_permission("Agent Trigger", "write"):
@@ -113,8 +117,27 @@ def run_scheduled_agents():
 		],
 	)
 
+	# The migration copies each Agent Trigger into an Automation Trigger
+	# (metadata.migrated_from) without disabling the legacy row. When both
+	# exist, the new runtime fires the migrated Automation and the legacy
+	# sweep must skip the source trigger or every schedule would run twice
+	# per tick (double agent runs, double cost).
+	migrated_names = set()
+	if frappe.db.exists("DocType", "Automation Trigger"):
+		for row in frappe.get_all(
+			"Automation Trigger",
+			filters={"trigger_type": "Schedule"},
+			fields=["metadata"],
+			limit=0,
+		):
+			migrated = ((row.get("metadata") or {}).get("migrated_from") or {}).get("name")
+			if migrated:
+				migrated_names.add(migrated)
+
 	for t in triggers:
 		try:
+			if t["name"] in migrated_names:
+				continue
 			if not t.get("next_execution") or t.get("next_execution") > now:
 				continue
 

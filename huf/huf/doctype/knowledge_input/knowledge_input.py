@@ -28,18 +28,65 @@ class KnowledgeInput(Document):
 				frappe.throw(_("Invalid URL: {0}").format(error_msg))
 	
 	def compute_source_hash(self):
-		"""Compute SHA-256 hash for deduplication."""
+		"""Compute SHA-256 hash for deduplication.
+
+		For File inputs, hash the actual file bytes (streamed from disk) so the
+		same content uploaded under a different filename is detected as a
+		duplicate. If the bytes cannot be read (e.g. a remote URL attachment
+		that is not stored locally), fall back to hashing the URL string.
+		"""
 		content = ""
 		if self.input_type == "File" and self.file:
-			# Hash the file URL as we can't read content during validate
+			file_hash = self._compute_file_bytes_hash()
+			if file_hash:
+				self.source_hash = file_hash
+				return
+			# Could not read file bytes; fall back to the previous URL-string hash
 			content = self.file
 		elif self.input_type == "Text":
 			content = self.text or ""
 		elif self.input_type == "URL":
 			content = self.url or ""
-		
+
 		if content:
 			self.source_hash = hashlib.sha256(content.encode()).hexdigest()
+
+	def _compute_file_bytes_hash(self):
+		"""Stream-hash the bytes of the attached file.
+
+		Returns the SHA-256 hexdigest, or None when the file bytes cannot be
+		read (no File record for the URL, remote/unreadable file, or I/O error).
+		"""
+		try:
+			file_doc = frappe.get_doc("File", {"file_url": self.file})
+		except (frappe.DoesNotExistError, frappe.PermissionError):
+			return None
+
+		sha256 = hashlib.sha256()
+		chunk_size = 1024 * 1024  # 1 MiB chunks to avoid loading large files into memory
+
+		# Prefer streaming from the local path (covers both private and public files)
+		try:
+			file_path = file_doc.get_full_path()
+			if file_path and os.path.exists(file_path) and os.path.isfile(file_path):
+				with open(file_path, "rb") as f:
+					for chunk in iter(lambda: f.read(chunk_size), b""):
+						sha256.update(chunk)
+				return sha256.hexdigest()
+		except Exception:
+			pass
+
+		# Fall back to frappe's file API (works for alternate storage backends
+		# that implement get_content; raises for remote-only URLs)
+		try:
+			file_content = file_doc.get_content()
+			if file_content:
+				sha256.update(file_content)
+				return sha256.hexdigest()
+		except Exception:
+			return None
+
+		return None
 	
 	def check_duplicate(self):
 		"""Check if this content already exists in the knowledge source."""
@@ -85,7 +132,17 @@ class KnowledgeInput(Document):
 		return ext_map.get(ext, "application/octet-stream")
 	
 	def after_insert(self):
-		"""Queue processing after insert."""
+		"""Queue processing after insert.
+
+		Skipped when flags.skip_auto_index is set -- bulk ingestion
+		(huf.ai.knowledge.bulk.orchestrator) creates its Knowledge Input docs
+		with that flag and calls process_knowledge_input() directly and
+		synchronously right after insert, since it's already running inside a
+		background worker. Without this guard both paths would fire and every
+		bulk-ingested document would be indexed twice.
+		"""
+		if self.flags.get("skip_auto_index"):
+			return
 		self.queue_processing()
 	
 	def queue_processing(self):

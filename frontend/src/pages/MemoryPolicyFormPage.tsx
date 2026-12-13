@@ -10,6 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { InlineEditName } from '@/components/common/InlineEditName';
+import { useDocWritePermissions } from '@/hooks/useDocWritePermissions';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Lock } from 'lucide-react';
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import {
@@ -117,6 +120,10 @@ function MemoryPolicyFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const isNew = id === 'new';
+  const writePermissions = useDocWritePermissions(['Memory Policy']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const policyFlags = writePermissions['Memory Policy'];
+  const canWrite = policyFlags ? policyFlags.write || (isNew && policyFlags.create) : true;
 
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -285,6 +292,17 @@ function MemoryPolicyFormPage() {
   return (
     <div className="h-full overflow-auto">
       <div className="p-6 space-y-6 max-w-4xl mx-auto">
+        {!canWrite && (
+          <Alert>
+            <Lock className="h-4 w-4" />
+            <AlertTitle>Read-only</AlertTitle>
+            <AlertDescription>
+              {isNew
+                ? "You don't have permission to create memory policies. Contact a Huf Admin or Manager for access."
+                : "You don't have permission to edit this memory policy. You can view it, but changes won't be saved."}
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="flex-1 space-y-2">
             <Button
@@ -318,7 +336,7 @@ function MemoryPolicyFormPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {!isNew && (
+            {!isNew && canWrite && (
               <Button
                 variant="outline"
                 size="sm"
@@ -329,10 +347,12 @@ function MemoryPolicyFormPage() {
                 Delete
               </Button>
             )}
-            <Button size="sm" onClick={handleFormSubmit} disabled={saving}>
-              <Save className="w-4 h-4 mr-2" />
-              {saving ? 'Saving...' : 'Save'}
-            </Button>
+            {canWrite && (
+              <Button size="sm" onClick={handleFormSubmit} disabled={saving}>
+                <Save className="w-4 h-4 mr-2" />
+                {saving ? 'Saving...' : 'Save'}
+              </Button>
+            )}
           </div>
         </div>
 

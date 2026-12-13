@@ -56,6 +56,11 @@ def run_due_automations():
 				message=frappe.get_traceback(),
 			)
 
+	if frappe.db.exists("DocType", "Agent Trigger"):
+		from .agent_scheduler import _run_due_legacy_schedule_triggers
+
+		_run_due_legacy_schedule_triggers()
+
 
 def _fire_due_trigger(t, now):
 	trigger_name = t["name"]

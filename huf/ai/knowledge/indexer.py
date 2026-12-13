@@ -105,6 +105,15 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			# Extract text
 			extracted = _extract_text(doc)
 
+			# Empty-text guard: a scanned/image-only document (or blank
+			# upload) yields no indexable text. Raise so the shared failure
+			# path below marks the Input failed instead of creating chunks
+			# and reporting success.
+			if not (extracted.text or "").strip():
+				frappe.throw(
+					_("No text extracted (document appears to be scanned/image-only)")
+				)
+
 			# Chunk text
 			chunks = chunk_text(
 				text=extracted.text,

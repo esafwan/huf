@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { ExperimentalBadge } from '../components/common/ExperimentalBadge';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
+import { useDocWritePermissions } from '../hooks/useDocWritePermissions';
 import { getSkills, deleteSkill, updateSkill } from '../services/skillApi';
 import { formatTimeAgo } from '../utils/time';
 import type { SkillDoc } from '../types/skill.types';
@@ -56,6 +57,11 @@ export function SkillsPage() {
   const navigate = useNavigate();
   const [deleteSkillTarget, setDeleteSkillTarget] = useState<SkillDoc | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const writePermissions = useDocWritePermissions(['Skill']);
+  // Unknown (still loading) defaults to writable so controls don't flash away.
+  const canCreateSkill = writePermissions['Skill']
+    ? (writePermissions['Skill'].write || writePermissions['Skill'].create)
+    : true;
 
   const {
     items: skills,
@@ -137,7 +143,7 @@ export function SkillsPage() {
     <PageFrame
       title="Skills"
       badge={<ExperimentalBadge />}
-      actions={<Button onClick={() => navigate('/skills/new')}>New skill</Button>}
+      actions={canCreateSkill ? <Button onClick={() => navigate('/skills/new')}>New skill</Button> : undefined}
       filters={
         <FilterBar
           searchPlaceholder="Search skills..."
@@ -195,8 +201,12 @@ export function SkillsPage() {
               variant="create"
               icon={Sparkles}
               title="No skills"
-              description="Create a skill to get started."
-              action={{ label: 'New skill', onClick: () => navigate('/skills/new') }}
+              description={
+                canCreateSkill
+                  ? 'Create a skill to get started.'
+                  : 'No skills are available yet.'
+              }
+              action={canCreateSkill ? { label: 'New skill', onClick: () => navigate('/skills/new') } : undefined}
             />
           )
         }

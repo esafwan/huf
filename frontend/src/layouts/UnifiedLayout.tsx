@@ -57,11 +57,26 @@ interface UnifiedLayoutProps {
  * inline. Pages that never mount a PageFrame head bar (or set title/actions
  * to nothing) never call setFramed, so the topbar — and the toggle it
  * carries — stays put. That keeps the toggle reachable everywhere.
+ *
+ * The topbar is the home of the router-level `headerActions` (and the
+ * approvals bells), so it may never take route-declared actions down with
+ * it: when the route declares `headerActions`, the topbar renders even on a
+ * framed page (the page name is not duplicated — the topbar shows only the
+ * ancestry crumb, the h1 stays in PageFrame's 52px bar). `ownsChrome` tells
+ * a framed PageFrame whether it still owns the chrome band (and must render
+ * the toggle + crumb inline) or the topbar is doing it.
  */
 interface PageChromeContextValue {
   railToggle: ReactNode;
   ancestryCrumb: ReactNode;
   setFramed: (framed: boolean) => void;
+  /**
+   * True when the standalone topbar is not rendering route-level actions,
+   * i.e. a framed PageFrame still owns the chrome and must render the rail
+   * toggle + ancestry breadcrumb inline. False once the route declares
+   * `headerActions` and the topbar takes over.
+   */
+  ownsChrome: boolean;
 }
 
 const PageChromeContext = createContext<PageChromeContextValue | null>(null);
@@ -74,6 +89,11 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
   const location = useLocation();
   const defaultOpen = location.pathname !== '/';
   const [framed, setFramed] = useState(false);
+  // Route-declared actions live in the standalone topbar, so their presence
+  // forces the topbar to render even on a framed page (otherwise the actions
+  // would never appear anywhere — the child PageFrame does not know about
+  // them and cannot render them).
+  const hasHeaderActions = headerActions != null;
 
   const railToggle = useMemo(
     () => (
@@ -91,8 +111,8 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
   );
 
   const chromeValue = useMemo<PageChromeContextValue>(
-    () => ({ railToggle, ancestryCrumb, setFramed }),
-    [railToggle, ancestryCrumb],
+    () => ({ railToggle, ancestryCrumb, setFramed, ownsChrome: !hasHeaderActions }),
+    [railToggle, ancestryCrumb, hasHeaderActions],
   );
 
   return (
@@ -100,7 +120,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
       <SidebarProvider defaultOpen={defaultOpen}>
         {!hideRail && <AppSidebar />}
         <SidebarInset className="h-svh max-h-svh overflow-hidden">
-          {!hideHeader && !framed && (
+          {!hideHeader && (!framed || hasHeaderActions) && (
             <header
               className={cn(
                 'flex shrink-0 items-center gap-2 transition-[width,height] ease-linear border-b border-line bg-panel',

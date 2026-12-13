@@ -1148,7 +1148,7 @@ def set_app_icon(app_id: str, source: str, value: str, confirm: bool = False) ->
 			)
 
 		try:
-			from huf.ai.handlers.media import handle_generate_image
+			from huf.ai.sdk_tools import handle_generate_image
 
 			# Run the async function in a new event loop (asyncio.run creates one)
 			result = asyncio.run(
@@ -1157,7 +1157,7 @@ def set_app_icon(app_id: str, source: str, value: str, confirm: bool = False) ->
 					agent_name=agent_name,
 					n=1,
 					size="1024x1024",
-					quality="standard",
+					quality="auto",
 				)
 			)
 
@@ -1184,7 +1184,7 @@ def set_app_icon(app_id: str, source: str, value: str, confirm: bool = False) ->
 			# try an alternative if asyncio.run fails (e.g., in a sync context
 			# that already has a running loop). Fall back to a direct sync wrapper.
 			try:
-				from huf.ai.handlers.media import handle_generate_image as sync_wrapper
+				from huf.ai.sdk_tools import handle_generate_image as sync_wrapper
 				import sys
 
 				if sys.version_info >= (3, 10):
@@ -1196,7 +1196,7 @@ def set_app_icon(app_id: str, source: str, value: str, confirm: bool = False) ->
 							agent_name=agent_name,
 							n=1,
 							size="1024x1024",
-							quality="standard",
+							quality="auto",
 						)
 					)
 				else:
@@ -1206,7 +1206,7 @@ def set_app_icon(app_id: str, source: str, value: str, confirm: bool = False) ->
 							agent_name=agent_name,
 							n=1,
 							size="1024x1024",
-							quality="standard",
+							quality="auto",
 						)
 					)
 

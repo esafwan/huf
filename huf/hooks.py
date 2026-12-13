@@ -287,6 +287,9 @@ scheduler_events = {
         "*/5 * * * *": [
             "huf.ai.agent_run_analytics.refresh_rollups",
         ],
+        "*/10 * * * *": [
+            "huf.ai.knowledge.watchdog.recover_stuck_knowledge_items",
+        ],
         "*/15 * * * *": [
             "huf.ai.batch_poll.poll_pending_batch_jobs",
         ]
