@@ -21,6 +21,8 @@ from urllib.parse import urlparse
 
 from weasyprint import default_url_fetcher
 
+from huf.ai.artifacts.render import design_tokens
+
 #: Hosts a document may fetch from. Deliberately tiny: font CSS is served by
 #: fonts.googleapis.com and the font binaries themselves by fonts.gstatic.com,
 #: so both are required for a webfont to actually embed.
@@ -47,10 +49,11 @@ CURATED_FONTS = {
 }
 
 #: Default stacks used by the generated stylesheet when a document does not
-#: pick a family explicitly.
-DEFAULT_BODY_FONT = CURATED_FONTS["Source Sans 3"][1]
-DEFAULT_HEADING_FONT = CURATED_FONTS["Source Serif 4"][1]
-DEFAULT_MONO_FONT = CURATED_FONTS["JetBrains Mono"][1]
+#: pick a family explicitly. They come from the document design tokens
+#: (design_tokens.json), never from this table.
+DEFAULT_BODY_FONT = design_tokens.font_stack("body")
+DEFAULT_HEADING_FONT = design_tokens.font_stack("heading")
+DEFAULT_MONO_FONT = design_tokens.font_stack("mono")
 
 
 #: CSS properties permitted in an inline ``style="..."`` attribute.

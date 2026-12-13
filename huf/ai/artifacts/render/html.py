@@ -13,13 +13,8 @@ import re
 import markdown
 import bleach
 
-from huf.ai.artifacts.render.safety import (
-	css_sanitizer,
-	google_fonts_import,
-	DEFAULT_BODY_FONT,
-	DEFAULT_HEADING_FONT,
-	DEFAULT_MONO_FONT,
-)
+from huf.ai.artifacts.render import design_tokens
+from huf.ai.artifacts.render.safety import css_sanitizer, google_fonts_import
 from huf.ai.artifacts.render.components import components_css
 
 #: Matches a Pandoc-style fenced div marking a multi-column region:
@@ -42,11 +37,21 @@ COLUMNS_BLOCK_RE = re.compile(
 PRINT_STYLESHEET = """
 __GOOGLE_FONTS_IMPORT__
 
+__TOKENS__
+
 body {
-	font-family: __BODY_FONT__;
-	font-size: 11pt;
-	line-height: 1.6;
+	font-family: var(--doc-font-body);
+	font-size: var(--doc-size-body);
+	line-height: var(--doc-leading-body);
 	color: var(--ink);
+}
+
+p {
+	margin: 0 0 var(--doc-space-after-body);
+}
+
+a {
+	color: var(--accent);
 }
 
 /* The @page box below sets the PRINT margin, but @page rules are print-media
@@ -61,7 +66,7 @@ body {
    Keeping it inside @media screen is what keeps the two renders separate. */
 @media screen {
 	body {
-		padding: 2cm;
+		padding: var(--doc-page-margin);
 		box-sizing: border-box;
 	}
 
@@ -90,59 +95,114 @@ body {
 }
 
 h1, h2, h3, h4, h5, h6 {
-	font-family: __HEADING_FONT__;
+	font-family: var(--doc-font-heading);
+	color: var(--ink);
 }
 
 pre, code {
-	font-family: __MONO_FONT__;
+	font-family: var(--doc-font-mono);
+	font-size: var(--doc-size-code);
+}
+
+code {
+	background-color: var(--surface);
+	padding: 0 0.2em;
+}
+
+pre {
+	background-color: var(--surface);
+	border: var(--doc-border-hairline) solid var(--rule);
+	padding: var(--doc-code-pad);
+	line-height: var(--doc-leading-code);
+	margin: var(--doc-block-before) 0 var(--doc-block-after);
+	white-space: pre-wrap;
+}
+
+pre code {
+	background: none;
+	padding: 0;
 }
 
 h1 {
-	font-size: 28pt;
-	font-weight: bold;
-	margin-top: 1em;
-	margin-bottom: 0.5em;
-}
-
-h2 {
-	font-size: 22pt;
-	font-weight: bold;
-	margin-top: 0.9em;
-	margin-bottom: 0.4em;
-}
-
-h3 {
-	font-size: 18pt;
-	font-weight: bold;
-	margin-top: 0.8em;
-	margin-bottom: 0.3em;
-}
-
-h4 {
-	font-size: 14pt;
-	font-weight: bold;
-	margin-top: 0.7em;
-	margin-bottom: 0.3em;
-}
-
-h5 {
-	font-size: 12pt;
-	font-weight: bold;
-	margin-top: 0.6em;
-	margin-bottom: 0.2em;
+	border-bottom: var(--doc-border-heading-rule) solid var(--rule);
+	padding-bottom: 0.15em;
 }
 
 h6 {
-	font-size: 11pt;
-	font-weight: bold;
-	margin-top: 0.5em;
-	margin-bottom: 0.2em;
+	color: var(--muted);
+}
+
+hr {
+	border: none;
+	border-top: var(--doc-border-hairline) solid var(--rule);
+	margin: var(--doc-block-before) 0 var(--doc-block-after);
+}
+
+ul, ol {
+	margin: 0 0 var(--doc-space-after-body);
+	padding-left: var(--doc-list-indent);
+}
+
+ul ul, ul ol, ol ul, ol ol {
+	margin: 0;
+	padding-left: var(--doc-list-step);
+}
+
+h1 {
+	font-size: var(--doc-size-h1);
+	letter-spacing: var(--doc-tracking-h1);
+	font-weight: var(--doc-weight-h1);
+	line-height: var(--doc-leading-h1);
+	margin-top: var(--doc-space-before-h1);
+	margin-bottom: var(--doc-space-after-h1);
+}
+
+h2 {
+	font-size: var(--doc-size-h2);
+	letter-spacing: var(--doc-tracking-h2);
+	font-weight: var(--doc-weight-h2);
+	line-height: var(--doc-leading-h2);
+	margin-top: var(--doc-space-before-h2);
+	margin-bottom: var(--doc-space-after-h2);
+}
+
+h3 {
+	font-size: var(--doc-size-h3);
+	font-weight: var(--doc-weight-h3);
+	line-height: var(--doc-leading-h3);
+	margin-top: var(--doc-space-before-h3);
+	margin-bottom: var(--doc-space-after-h3);
+}
+
+h4 {
+	font-size: var(--doc-size-h4);
+	font-weight: var(--doc-weight-h4);
+	line-height: var(--doc-leading-h4);
+	margin-top: var(--doc-space-before-h4);
+	margin-bottom: var(--doc-space-after-h4);
+}
+
+h5 {
+	font-size: var(--doc-size-h5);
+	font-weight: var(--doc-weight-h5);
+	line-height: var(--doc-leading-h5);
+	margin-top: var(--doc-space-before-h5);
+	margin-bottom: var(--doc-space-after-h5);
+}
+
+h6 {
+	font-size: var(--doc-size-h6);
+	font-weight: var(--doc-weight-h6);
+	line-height: var(--doc-leading-h6);
+	margin-top: var(--doc-space-before-h6);
+	margin-bottom: var(--doc-space-after-h6);
 }
 
 blockquote {
-	border-left: 4px solid var(--rule);
+	border-left: var(--doc-border-quote-bar) solid var(--accent);
 	font-style: italic;
-	padding-left: 1em;
+	padding-left: var(--doc-quote-indent);
+	margin: var(--doc-block-before) 0 var(--doc-block-after);
 	margin-left: 0;
 	margin-right: 0;
 	color: var(--muted);
@@ -151,12 +211,12 @@ blockquote {
 table {
 	border-collapse: collapse;
 	width: 100%;
-	margin: 1em 0;
+	margin: var(--doc-block-before) 0 var(--doc-block-after);
 }
 
 th, td {
-	border: 1px solid var(--rule);
-	padding: 6px;
+	border: var(--doc-border-hairline) solid var(--rule);
+	padding: var(--doc-cell-pad-y) var(--doc-cell-pad-x);
 	text-align: left;
 }
 
@@ -178,25 +238,25 @@ th {
 }
 
 .indent-1 {
-	margin-left: 0.5in;
+	margin-left: var(--doc-indent-step);
 }
 
 .indent-2 {
-	margin-left: 1in;
+	margin-left: calc(2 * var(--doc-indent-step));
 }
 
 .indent-3 {
-	margin-left: 1.5in;
+	margin-left: calc(3 * var(--doc-indent-step));
 }
 
 .columns-2 {
 	column-count: 2;
-	column-gap: 1cm;
+	column-gap: var(--doc-column-gap-2);
 }
 
 .columns-3 {
 	column-count: 3;
-	column-gap: 0.8cm;
+	column-gap: var(--doc-column-gap-3);
 }
 
 /* A single @page rule carries both the running footer (.doc-footer, pulled
@@ -207,32 +267,36 @@ th {
    is not valid syntax, so the footer text and the page number each need
    their own @bottom-* box. Verified against WeasyPrint 68. */
 @page {
-	size: A4;
-	margin: 2cm;
+	size: __PAGE_SIZE__;
+	margin: __PAGE_MARGIN__;
 
 	@bottom-left {
 		content: element(foot);
-		font-size: 7.5pt;
+		font-size: __FOOTER_SIZE__;
 		color: var(--muted);
 	}
 
 	@bottom-right {
 		content: counter(page) " of " counter(pages);
-		font-size: 7.5pt;
+		font-size: __FOOTER_SIZE__;
 		color: var(--muted);
 	}
 }
 """
 
-#: PRINT_STYLESHEET with the curated-font placeholders resolved. Kept as a
-#: separate constant (rather than resolving inline at every call) since the
-#: substitution only ever depends on the safety module's fixed defaults.
+#: PRINT_STYLESHEET with its placeholders resolved from the document design
+#: tokens (design_tokens.json). Every font, size, spacing and colour above is
+#: a var(--doc-*) / var(--<colour>) reference to the __TOKENS__ block; only
+#: the @page descriptors are substituted as literals, because @page size and
+#: margin are resolved before custom properties exist.
+_TOKENS = design_tokens.tokens()
 PRINT_STYLESHEET = (
 	PRINT_STYLESHEET
 	.replace("__GOOGLE_FONTS_IMPORT__", google_fonts_import())
-	.replace("__BODY_FONT__", DEFAULT_BODY_FONT)
-	.replace("__HEADING_FONT__", DEFAULT_HEADING_FONT)
-	.replace("__MONO_FONT__", DEFAULT_MONO_FONT)
+	.replace("__TOKENS__", design_tokens.css_custom_properties(include_colors=False))
+	.replace("__PAGE_SIZE__", _TOKENS["page"]["size"])
+	.replace("__PAGE_MARGIN__", f"{_TOKENS['page']['margin_cm']:g}cm")
+	.replace("__FOOTER_SIZE__", f"{_TOKENS['type']['footer']['pt']:g}pt")
 )
 
 #: Component registry CSS (huf/ai/artifacts/render/components.py) is

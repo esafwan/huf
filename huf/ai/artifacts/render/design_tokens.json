@@ -1,0 +1,74 @@
+{
+	"version": 1,
+	"about": "Document design tokens: the ONE source of truth for how an exported document looks (HTML preview, WeasyPrint PDF, DOCX writer, and the generated frontend snapshot). Values are taken from the HUF 'Apple-quiet' UI (frontend/src/index.css :root). 'ui' names the UI custom property a value was taken from; test_design_tokens.py fails if the UI value and the token drift apart. Decision log: workspace Tracks/safwan-erooth.DesktopRemoteSessionsAndOffice/evidence/design-tokens.md. Regenerate the frontend snapshot with: python -m huf.ai.artifacts.render.design_tokens --write",
+	"font": {
+		"body": {
+			"family": "Inter",
+			"google_spec": "Inter:wght@400;600;700",
+			"stack": ["Inter", "-apple-system", "BlinkMacSystemFont", "SF Pro Text", "Helvetica Neue", "Helvetica", "Arial", "Liberation Sans", "DejaVu Sans", "sans-serif"],
+			"docx": "Arial",
+			"ui": "--body"
+		},
+		"heading": {
+			"family": "Inter",
+			"google_spec": "Inter:wght@400;600;700",
+			"stack": ["Inter", "-apple-system", "BlinkMacSystemFont", "SF Pro Text", "Helvetica Neue", "Helvetica", "Arial", "Liberation Sans", "DejaVu Sans", "sans-serif"],
+			"docx": "Arial",
+			"ui": "--body"
+		},
+		"mono": {
+			"family": "JetBrains Mono",
+			"google_spec": "JetBrains+Mono:wght@400;700",
+			"stack": ["JetBrains Mono", "ui-monospace", "SF Mono", "Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono", "monospace"],
+			"docx": "Courier New",
+			"ui": "--mono"
+		}
+	},
+	"type": {
+		"h1": {"pt": 21, "ui_px": 28, "ui": "--text-display-size", "weight": 600, "tracking_em": -0.02, "line_height": 1.2, "space_before_pt": 18, "space_after_pt": 8, "rule_below": true},
+		"h2": {"pt": 15, "ui_px": 20, "ui": "--text-title-size", "weight": 600, "tracking_em": -0.015, "line_height": 1.25, "space_before_pt": 16, "space_after_pt": 6},
+		"h3": {"pt": 13.5, "ui_px": 18, "ui": "--text-subtitle-size", "weight": 600, "tracking_em": 0, "line_height": 1.3, "space_before_pt": 14, "space_after_pt": 4},
+		"h4": {"pt": 12, "ui_px": 16, "ui": "tailwind text-base (16px, sanctioned step, no custom property)", "weight": 600, "tracking_em": 0, "line_height": 1.35, "space_before_pt": 12, "space_after_pt": 4},
+		"h5": {"pt": 11, "ui_px": 15, "ui": "--text-body-size", "weight": 600, "tracking_em": 0, "line_height": 1.4, "space_before_pt": 10, "space_after_pt": 3},
+		"h6": {"pt": 10, "ui_px": 13, "ui": "--text-ui-size", "weight": 600, "tracking_em": 0, "line_height": 1.4, "space_before_pt": 8, "space_after_pt": 3, "muted": true},
+		"body": {"pt": 11, "ui_px": 15, "ui": "--text-body-size", "weight": 400, "line_height": 1.625, "line_height_ui": "leading-relaxed (desktop MarkdownRenderer)", "space_after_pt": 6},
+		"small": {"pt": 9, "ui_px": 12, "ui": "--text-micro-size"},
+		"footer": {"pt": 8, "ui_px": 11, "ui": "--text-meta-size"},
+		"code": {"pt": 9.5, "ui_px": 13, "ui": "--text-ui-size", "line_height": 1.4}
+	},
+	"color": {
+		"ink": {"hex": "#1D1D1F", "ui": "--ink", "role": "body and heading text"},
+		"muted": {"hex": "#6E6E73", "ui": "--steel", "role": "quotes, captions, footer, h6"},
+		"accent": {"hex": "#7A5AF0", "ui": "--signal", "role": "links, quote bar, callout bar, brand"},
+		"accent-contrast": {"hex": "#FFFFFF", "ui": "--panel", "role": "text on the accent colour"},
+		"rule": {"hex": "#E4E4E8", "ui": "--input", "role": "table borders, hr, h1 rule, code box"},
+		"surface": {"hex": "#F4F4F7", "ui": "--paper-deep", "role": "table header fill, code background"},
+		"callout-bg": {"hex": "#F4F4F7", "ui": "--paper-deep", "role": "callout fill"}
+	},
+	"space": {
+		"block_before_pt": 6,
+		"block_after_pt": 10,
+		"list_indent_pt": 27,
+		"list_step_pt": 18,
+		"list_hanging_pt": 15,
+		"cell_pad_y_pt": 4,
+		"cell_pad_x_pt": 6,
+		"quote_indent_pt": 12,
+		"code_pad_pt": 6,
+		"indent_step_pt": 36,
+		"column_gap_2_pt": 28,
+		"column_gap_3_pt": 22
+	},
+	"border": {
+		"hairline_pt": 0.5,
+		"quote_bar_pt": 3,
+		"heading_rule_pt": 0.75
+	},
+	"page": {
+		"size": "A4",
+		"width_cm": 21,
+		"height_cm": 29.7,
+		"margin_cm": 2,
+		"header_footer_distance_cm": 1
+	}
+}

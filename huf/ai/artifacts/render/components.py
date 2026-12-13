@@ -42,20 +42,16 @@ WeasyPrint 68 resolves ``var()`` correctly - verified by rendering
 ``--accent: #D32F2F`` and reading back ``srgb 0.827 0.184 0.184``.
 """
 
-#: Default palette (restrained corporate, matches the PDF print context).
-#: Keys are CSS custom-property names WITHOUT the leading "--".
+from huf.ai.artifacts.render import design_tokens
+
+#: Default palette, taken from the document design tokens
+#: (huf/ai/artifacts/render/design_tokens.json), which in turn trace to the
+#: HUF UI's own colour variables. Keys are CSS custom-property names WITHOUT
+#: the leading "--".
 #:
 #: Every value must be a plain ``#RRGGBB`` literal: the DOCX renderer feeds
 #: these straight to OOXML, which has no notion of colour functions.
-THEME = {
-	"accent": "#2C5AA8",  # brand colour: header rules, table header fill, emphasis
-	"accent-contrast": "#FFFFFF",  # text drawn on top of --accent
-	"ink": "#16294D",  # primary text on light backgrounds
-	"muted": "#6B7891",  # secondary / label text
-	"rule": "#D9E0EC",  # hairlines and separators
-	"surface": "#F7FAFD",  # card and sidebar fills
-	"callout-bg": "#EAF2FD",  # callout box fill
-}
+THEME = design_tokens.theme()
 
 #: Back-compat aliases. Other modules imported these names before theming
 #: existed; keeping them avoids a pointless churn of unrelated call sites.
