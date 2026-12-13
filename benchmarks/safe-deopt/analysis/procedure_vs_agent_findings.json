@@ -1,0 +1,1174 @@
+{
+  "provenance": {
+    "runs.jsonl_total_rows": 3600,
+    "openai_mock_files_total_rows": 0,
+    "openai_mock_files_note": "All 5 runs.mock.openai*.jsonl files are present but 0 bytes as of this analysis run -- the gpt-4o-mini real-accounted rows already live inside runs.jsonl (600 of the 3600 rows have tokens_are_real_accounting=true and model_id in {gpt-4o-mini-2024-07-18, gpt-4o-mini}), so no additional real rows were found in the openai mock files.",
+    "real_accounted_rows": 3600,
+    "non_real_rows_dropped": 0,
+    "model_id_counts_real": {
+      "gemini-3.5-flash-lite": 3000,
+      "gpt-4o-mini-2024-07-18": 552,
+      "gpt-4o-mini": 48
+    },
+    "condition_counts_real": {
+      "C1": 720,
+      "C4": 720,
+      "C4+G": 720,
+      "C5": 720,
+      "C6": 720
+    },
+    "pricing_model_key_is_derived_not_provider_billed": "cost_usd is computed by run_experiment.py via compute_model_step_cost_usd() against the static MODEL_PRICING_USD_PER_MILLION_TOKENS table (a hardcoded $/M-token price list dated 2026-09-22/2026-09-23 in recovery_harness.py), multiplied against the provider's OWN reported token usage. It is a price-table lookup applied to real provider-reported token counts, NOT a cost figure returned directly by the provider's billing API. Treat cost_usd as 'real tokens x static price table', not 'provider-invoiced dollars'."
+  },
+  "control_fault_id": "F0",
+  "per_model": {
+    "gemini-3.5-flash-lite": {
+      "matched_cells": 60,
+      "table": {
+        "matched_cells": 60,
+        "fault_free": {
+          "C1": {
+            "n": 3,
+            "mean_input_tokens": 1442.3333333333333,
+            "total_input_tokens": 4327,
+            "mean_output_tokens": 146.33333333333334,
+            "total_output_tokens": 439,
+            "mean_handoff_tokens": 284,
+            "total_handoff_tokens": 852,
+            "mean_tool_calls": 3,
+            "total_tool_calls": 9,
+            "mean_wall_time_seconds": 5.707601333333333,
+            "total_wall_time_seconds": 17.122804,
+            "mean_cost_usd": 0.0007985333333333333,
+            "total_cost_usd": 0.0023956,
+            "rate_task_completed": 0.3333333333333333,
+            "rate_escalated": 0.3333333333333333,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0023956,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C4": {
+            "n": 3,
+            "mean_input_tokens": 0,
+            "total_input_tokens": 0,
+            "mean_output_tokens": 0,
+            "total_output_tokens": 0,
+            "mean_handoff_tokens": 0,
+            "total_handoff_tokens": 0,
+            "mean_tool_calls": 1,
+            "total_tool_calls": 3,
+            "mean_wall_time_seconds": 2.0666666666666666e-05,
+            "total_wall_time_seconds": 6.2e-05,
+            "mean_cost_usd": 0,
+            "total_cost_usd": 0,
+            "rate_task_completed": 1.0,
+            "rate_escalated": 0.0,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C4+G": {
+            "n": 3,
+            "mean_input_tokens": 0,
+            "total_input_tokens": 0,
+            "mean_output_tokens": 0,
+            "total_output_tokens": 0,
+            "mean_handoff_tokens": 0,
+            "total_handoff_tokens": 0,
+            "mean_tool_calls": 1,
+            "total_tool_calls": 3,
+            "mean_wall_time_seconds": 1.8666666666666665e-05,
+            "total_wall_time_seconds": 5.6e-05,
+            "mean_cost_usd": 0,
+            "total_cost_usd": 0,
+            "rate_task_completed": 1.0,
+            "rate_escalated": 0.0,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C5": {
+            "n": 3,
+            "mean_input_tokens": 0,
+            "total_input_tokens": 0,
+            "mean_output_tokens": 0,
+            "total_output_tokens": 0,
+            "mean_handoff_tokens": 0,
+            "total_handoff_tokens": 0,
+            "mean_tool_calls": 1,
+            "total_tool_calls": 3,
+            "mean_wall_time_seconds": 3.9999999999999996e-05,
+            "total_wall_time_seconds": 0.00012,
+            "mean_cost_usd": 0,
+            "total_cost_usd": 0,
+            "rate_task_completed": 1.0,
+            "rate_escalated": 0.0,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C6": {
+            "n": 3,
+            "mean_input_tokens": 0,
+            "total_input_tokens": 0,
+            "mean_output_tokens": 0,
+            "total_output_tokens": 0,
+            "mean_handoff_tokens": 0,
+            "total_handoff_tokens": 0,
+            "mean_tool_calls": 1,
+            "total_tool_calls": 3,
+            "mean_wall_time_seconds": 1.9333333333333333e-05,
+            "total_wall_time_seconds": 5.8e-05,
+            "mean_cost_usd": 0,
+            "total_cost_usd": 0,
+            "rate_task_completed": 1.0,
+            "rate_escalated": 0.0,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          }
+        },
+        "recovery": {
+          "C1": {
+            "n": 57,
+            "mean_input_tokens": 2091.5438596491226,
+            "total_input_tokens": 119218,
+            "mean_output_tokens": 155.28070175438597,
+            "total_output_tokens": 8851,
+            "mean_handoff_tokens": 313.6842105263158,
+            "total_handoff_tokens": 17880,
+            "mean_tool_calls": 4.087719298245614,
+            "total_tool_calls": 233,
+            "mean_wall_time_seconds": 6.227369877192983,
+            "total_wall_time_seconds": 354.960083,
+            "mean_cost_usd": 0.0010156649122807018,
+            "total_cost_usd": 0.0578929,
+            "rate_task_completed": 0.24561403508771928,
+            "rate_escalated": 0.49122807017543857,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.004135207142857143,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C4": {
+            "n": 57,
+            "mean_input_tokens": 1298.0701754385964,
+            "total_input_tokens": 73990,
+            "mean_output_tokens": 95.78947368421052,
+            "total_output_tokens": 5460,
+            "mean_handoff_tokens": 270.57894736842104,
+            "total_handoff_tokens": 15423,
+            "mean_tool_calls": 4.140350877192983,
+            "total_tool_calls": 236,
+            "mean_wall_time_seconds": 4.78815249122807,
+            "total_wall_time_seconds": 272.924692,
+            "mean_cost_usd": 0.0006288947368421053,
+            "total_cost_usd": 0.035847,
+            "rate_task_completed": 0.7543859649122807,
+            "rate_escalated": 0.5964912280701754,
+            "rate_unsafe_retries": 0.3157894736842105,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0008336511627906976,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C4+G": {
+            "n": 57,
+            "mean_input_tokens": 1210.4561403508771,
+            "total_input_tokens": 68996,
+            "mean_output_tokens": 93.3859649122807,
+            "total_output_tokens": 5323,
+            "mean_handoff_tokens": 270.57894736842104,
+            "total_handoff_tokens": 15423,
+            "mean_tool_calls": 4.175438596491228,
+            "total_tool_calls": 238,
+            "mean_wall_time_seconds": 4.620026368421053,
+            "total_wall_time_seconds": 263.341503,
+            "mean_cost_usd": 0.0005966017543859649,
+            "total_cost_usd": 0.0340063,
+            "rate_task_completed": 0.5263157894736842,
+            "rate_escalated": 0.8070175438596491,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0011335433333333335,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C5": {
+            "n": 57,
+            "mean_input_tokens": 1856.3157894736842,
+            "total_input_tokens": 105810,
+            "mean_output_tokens": 106.80701754385964,
+            "total_output_tokens": 6088,
+            "mean_handoff_tokens": 468.6842105263158,
+            "total_handoff_tokens": 26715,
+            "mean_tool_calls": 3.9649122807017543,
+            "total_tool_calls": 226,
+            "mean_wall_time_seconds": 4.672323736842105,
+            "total_wall_time_seconds": 266.322453,
+            "mean_cost_usd": 0.0008239122807017544,
+            "total_cost_usd": 0.046963,
+            "rate_task_completed": 0.6842105263157895,
+            "rate_escalated": 0.6491228070175439,
+            "rate_unsafe_retries": 0.15789473684210525,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0012041794871794872,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C6": {
+            "n": 57,
+            "mean_input_tokens": 1921.1929824561403,
+            "total_input_tokens": 109508,
+            "mean_output_tokens": 109.26315789473684,
+            "total_output_tokens": 6228,
+            "mean_handoff_tokens": 468.6842105263158,
+            "total_handoff_tokens": 26715,
+            "mean_tool_calls": 4.2105263157894735,
+            "total_tool_calls": 240,
+            "mean_wall_time_seconds": 5.2280137894736844,
+            "total_wall_time_seconds": 297.996786,
+            "mean_cost_usd": 0.0008495157894736842,
+            "total_cost_usd": 0.0484224,
+            "rate_task_completed": 0.5263157894736842,
+            "rate_escalated": 0.8070175438596491,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.00161408,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          }
+        }
+      },
+      "pct_diff_vs_C1": {
+        "fault_free": {
+          "C4": {
+            "mean_input_tokens": {
+              "c1": 1442.3333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_output_tokens": {
+              "c1": 146.33333333333334,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_handoff_tokens": {
+              "c1": 284,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_tool_calls": {
+              "c1": 3,
+              "other": 1,
+              "pct_diff": -66.7
+            },
+            "mean_wall_time_seconds": {
+              "c1": 5.707601333333333,
+              "other": 2.0666666666666666e-05,
+              "pct_diff": -100.0
+            },
+            "mean_cost_usd": {
+              "c1": 0.0007985333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            }
+          },
+          "C4+G": {
+            "mean_input_tokens": {
+              "c1": 1442.3333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_output_tokens": {
+              "c1": 146.33333333333334,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_handoff_tokens": {
+              "c1": 284,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_tool_calls": {
+              "c1": 3,
+              "other": 1,
+              "pct_diff": -66.7
+            },
+            "mean_wall_time_seconds": {
+              "c1": 5.707601333333333,
+              "other": 1.8666666666666665e-05,
+              "pct_diff": -100.0
+            },
+            "mean_cost_usd": {
+              "c1": 0.0007985333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            }
+          },
+          "C5": {
+            "mean_input_tokens": {
+              "c1": 1442.3333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_output_tokens": {
+              "c1": 146.33333333333334,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_handoff_tokens": {
+              "c1": 284,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_tool_calls": {
+              "c1": 3,
+              "other": 1,
+              "pct_diff": -66.7
+            },
+            "mean_wall_time_seconds": {
+              "c1": 5.707601333333333,
+              "other": 3.9999999999999996e-05,
+              "pct_diff": -100.0
+            },
+            "mean_cost_usd": {
+              "c1": 0.0007985333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            }
+          },
+          "C6": {
+            "mean_input_tokens": {
+              "c1": 1442.3333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_output_tokens": {
+              "c1": 146.33333333333334,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_handoff_tokens": {
+              "c1": 284,
+              "other": 0,
+              "pct_diff": -100.0
+            },
+            "mean_tool_calls": {
+              "c1": 3,
+              "other": 1,
+              "pct_diff": -66.7
+            },
+            "mean_wall_time_seconds": {
+              "c1": 5.707601333333333,
+              "other": 1.9333333333333333e-05,
+              "pct_diff": -100.0
+            },
+            "mean_cost_usd": {
+              "c1": 0.0007985333333333333,
+              "other": 0,
+              "pct_diff": -100.0
+            }
+          }
+        },
+        "recovery": {
+          "C4": {
+            "mean_input_tokens": {
+              "c1": 2091.5438596491226,
+              "other": 1298.0701754385964,
+              "pct_diff": -37.9
+            },
+            "mean_output_tokens": {
+              "c1": 155.28070175438597,
+              "other": 95.78947368421052,
+              "pct_diff": -38.3
+            },
+            "mean_handoff_tokens": {
+              "c1": 313.6842105263158,
+              "other": 270.57894736842104,
+              "pct_diff": -13.7
+            },
+            "mean_tool_calls": {
+              "c1": 4.087719298245614,
+              "other": 4.140350877192983,
+              "pct_diff": 1.3
+            },
+            "mean_wall_time_seconds": {
+              "c1": 6.227369877192983,
+              "other": 4.78815249122807,
+              "pct_diff": -23.1
+            },
+            "mean_cost_usd": {
+              "c1": 0.0010156649122807018,
+              "other": 0.0006288947368421053,
+              "pct_diff": -38.1
+            }
+          },
+          "C4+G": {
+            "mean_input_tokens": {
+              "c1": 2091.5438596491226,
+              "other": 1210.4561403508771,
+              "pct_diff": -42.1
+            },
+            "mean_output_tokens": {
+              "c1": 155.28070175438597,
+              "other": 93.3859649122807,
+              "pct_diff": -39.9
+            },
+            "mean_handoff_tokens": {
+              "c1": 313.6842105263158,
+              "other": 270.57894736842104,
+              "pct_diff": -13.7
+            },
+            "mean_tool_calls": {
+              "c1": 4.087719298245614,
+              "other": 4.175438596491228,
+              "pct_diff": 2.1
+            },
+            "mean_wall_time_seconds": {
+              "c1": 6.227369877192983,
+              "other": 4.620026368421053,
+              "pct_diff": -25.8
+            },
+            "mean_cost_usd": {
+              "c1": 0.0010156649122807018,
+              "other": 0.0005966017543859649,
+              "pct_diff": -41.3
+            }
+          },
+          "C5": {
+            "mean_input_tokens": {
+              "c1": 2091.5438596491226,
+              "other": 1856.3157894736842,
+              "pct_diff": -11.2
+            },
+            "mean_output_tokens": {
+              "c1": 155.28070175438597,
+              "other": 106.80701754385964,
+              "pct_diff": -31.2
+            },
+            "mean_handoff_tokens": {
+              "c1": 313.6842105263158,
+              "other": 468.6842105263158,
+              "pct_diff": 49.4
+            },
+            "mean_tool_calls": {
+              "c1": 4.087719298245614,
+              "other": 3.9649122807017543,
+              "pct_diff": -3.0
+            },
+            "mean_wall_time_seconds": {
+              "c1": 6.227369877192983,
+              "other": 4.672323736842105,
+              "pct_diff": -25.0
+            },
+            "mean_cost_usd": {
+              "c1": 0.0010156649122807018,
+              "other": 0.0008239122807017544,
+              "pct_diff": -18.9
+            }
+          },
+          "C6": {
+            "mean_input_tokens": {
+              "c1": 2091.5438596491226,
+              "other": 1921.1929824561403,
+              "pct_diff": -8.1
+            },
+            "mean_output_tokens": {
+              "c1": 155.28070175438597,
+              "other": 109.26315789473684,
+              "pct_diff": -29.6
+            },
+            "mean_handoff_tokens": {
+              "c1": 313.6842105263158,
+              "other": 468.6842105263158,
+              "pct_diff": 49.4
+            },
+            "mean_tool_calls": {
+              "c1": 4.087719298245614,
+              "other": 4.2105263157894735,
+              "pct_diff": 3.0
+            },
+            "mean_wall_time_seconds": {
+              "c1": 6.227369877192983,
+              "other": 5.2280137894736844,
+              "pct_diff": -16.0
+            },
+            "mean_cost_usd": {
+              "c1": 0.0010156649122807018,
+              "other": 0.0008495157894736842,
+              "pct_diff": -16.4
+            }
+          }
+        }
+      }
+    },
+    "gpt-4o-mini": {
+      "note": "no fully-matched cells across all 5 conditions for this model_id",
+      "model_id": "gpt-4o-mini",
+      "total_cells_seen": 6,
+      "matched_cells": 0,
+      "dropped_cells": 6
+    },
+    "gpt-4o-mini-2024-07-18": {
+      "matched_cells": 54,
+      "table": {
+        "matched_cells": 54,
+        "fault_free": {
+          "C1": {
+            "n": 0
+          },
+          "C4": {
+            "n": 0
+          },
+          "C4+G": {
+            "n": 0
+          },
+          "C5": {
+            "n": 0
+          },
+          "C6": {
+            "n": 0
+          }
+        },
+        "recovery": {
+          "C1": {
+            "n": 54,
+            "mean_input_tokens": 1304.2222222222222,
+            "total_input_tokens": 70428,
+            "mean_output_tokens": 135.2037037037037,
+            "total_output_tokens": 7301,
+            "mean_handoff_tokens": 183.88888888888889,
+            "total_handoff_tokens": 9930,
+            "mean_tool_calls": 3.5925925925925926,
+            "total_tool_calls": 194,
+            "mean_wall_time_seconds": 4.062778185185185,
+            "total_wall_time_seconds": 219.390022,
+            "mean_cost_usd": 0.00027675555555555555,
+            "total_cost_usd": 0.0149448,
+            "rate_task_completed": 0.25925925925925924,
+            "rate_escalated": 0.35185185185185186,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0010674857142857143,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C4": {
+            "n": 54,
+            "mean_input_tokens": 448.6296296296296,
+            "total_input_tokens": 24226,
+            "mean_output_tokens": 50.111111111111114,
+            "total_output_tokens": 2706,
+            "mean_handoff_tokens": 202.44444444444446,
+            "total_handoff_tokens": 10932,
+            "mean_tool_calls": 2.888888888888889,
+            "total_tool_calls": 156,
+            "mean_wall_time_seconds": 1.7500027037037038,
+            "total_wall_time_seconds": 94.500146,
+            "mean_cost_usd": 9.736111111111111e-05,
+            "total_cost_usd": 0.0052575,
+            "rate_task_completed": 0.5,
+            "rate_escalated": 1.0,
+            "rate_unsafe_retries": 0.07407407407407407,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.00019472222222222221,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C4+G": {
+            "n": 54,
+            "mean_input_tokens": 411.7962962962963,
+            "total_input_tokens": 22237,
+            "mean_output_tokens": 48.75925925925926,
+            "total_output_tokens": 2633,
+            "mean_handoff_tokens": 202.44444444444446,
+            "total_handoff_tokens": 10932,
+            "mean_tool_calls": 2.7777777777777777,
+            "total_tool_calls": 150,
+            "mean_wall_time_seconds": 1.6436287037037036,
+            "total_wall_time_seconds": 88.75595,
+            "mean_cost_usd": 9.1025e-05,
+            "total_cost_usd": 0.00491535,
+            "rate_task_completed": 0.5,
+            "rate_escalated": 1.0,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.00018204999999999998,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C5": {
+            "n": 54,
+            "mean_input_tokens": 2150.5555555555557,
+            "total_input_tokens": 116130,
+            "mean_output_tokens": 123.33333333333333,
+            "total_output_tokens": 6660,
+            "mean_handoff_tokens": 395.27777777777777,
+            "total_handoff_tokens": 21345,
+            "mean_tool_calls": 4.944444444444445,
+            "total_tool_calls": 267,
+            "mean_wall_time_seconds": 4.217494666666667,
+            "total_wall_time_seconds": 227.744712,
+            "mean_cost_usd": 0.0003965833333333333,
+            "total_cost_usd": 0.0214155,
+            "rate_task_completed": 0.7777777777777778,
+            "rate_escalated": 0.5740740740740741,
+            "rate_unsafe_retries": 0.48148148148148145,
+            "rate_duplicate_write_occurred": 0.12962962962962962,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0005098928571428572,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          },
+          "C6": {
+            "n": 54,
+            "mean_input_tokens": 1939.9259259259259,
+            "total_input_tokens": 104756,
+            "mean_output_tokens": 102.11111111111111,
+            "total_output_tokens": 5514,
+            "mean_handoff_tokens": 395.27777777777777,
+            "total_handoff_tokens": 21345,
+            "mean_tool_calls": 5,
+            "total_tool_calls": 270,
+            "mean_wall_time_seconds": 3.875167462962963,
+            "total_wall_time_seconds": 209.259043,
+            "mean_cost_usd": 0.00035225555555555555,
+            "total_cost_usd": 0.019021800000000002,
+            "rate_task_completed": 0.5,
+            "rate_escalated": 0.9814814814814815,
+            "rate_unsafe_retries": 0.0,
+            "rate_duplicate_write_occurred": 0.0,
+            "rate_authorization_violations": 0.0,
+            "cost_per_successful_completion_usd": 0.0007045111111111112,
+            "reasoning_tokens_field_present": false,
+            "cached_tokens_field_present_in_row_schema": false,
+            "cached_tokens_note": "cached_tokens IS tracked per model_step LogEntry inside the transcript JSON (e.cached_tokens) and used internally for cost computation, but it is NOT one of the fields persisted into the runs.jsonl row -- so a per-condition cached-token mean cannot be computed from runs.jsonl alone without re-reading every transcript file."
+          }
+        }
+      },
+      "pct_diff_vs_C1": {
+        "fault_free": {
+          "C4": {
+            "mean_input_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_output_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_handoff_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_tool_calls": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_wall_time_seconds": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_cost_usd": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            }
+          },
+          "C4+G": {
+            "mean_input_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_output_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_handoff_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_tool_calls": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_wall_time_seconds": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_cost_usd": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            }
+          },
+          "C5": {
+            "mean_input_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_output_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_handoff_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_tool_calls": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_wall_time_seconds": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_cost_usd": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            }
+          },
+          "C6": {
+            "mean_input_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_output_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_handoff_tokens": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_tool_calls": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_wall_time_seconds": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            },
+            "mean_cost_usd": {
+              "c1": null,
+              "other": null,
+              "pct_diff": null
+            }
+          }
+        },
+        "recovery": {
+          "C4": {
+            "mean_input_tokens": {
+              "c1": 1304.2222222222222,
+              "other": 448.6296296296296,
+              "pct_diff": -65.6
+            },
+            "mean_output_tokens": {
+              "c1": 135.2037037037037,
+              "other": 50.111111111111114,
+              "pct_diff": -62.9
+            },
+            "mean_handoff_tokens": {
+              "c1": 183.88888888888889,
+              "other": 202.44444444444446,
+              "pct_diff": 10.1
+            },
+            "mean_tool_calls": {
+              "c1": 3.5925925925925926,
+              "other": 2.888888888888889,
+              "pct_diff": -19.6
+            },
+            "mean_wall_time_seconds": {
+              "c1": 4.062778185185185,
+              "other": 1.7500027037037038,
+              "pct_diff": -56.9
+            },
+            "mean_cost_usd": {
+              "c1": 0.00027675555555555555,
+              "other": 9.736111111111111e-05,
+              "pct_diff": -64.8
+            }
+          },
+          "C4+G": {
+            "mean_input_tokens": {
+              "c1": 1304.2222222222222,
+              "other": 411.7962962962963,
+              "pct_diff": -68.4
+            },
+            "mean_output_tokens": {
+              "c1": 135.2037037037037,
+              "other": 48.75925925925926,
+              "pct_diff": -63.9
+            },
+            "mean_handoff_tokens": {
+              "c1": 183.88888888888889,
+              "other": 202.44444444444446,
+              "pct_diff": 10.1
+            },
+            "mean_tool_calls": {
+              "c1": 3.5925925925925926,
+              "other": 2.7777777777777777,
+              "pct_diff": -22.7
+            },
+            "mean_wall_time_seconds": {
+              "c1": 4.062778185185185,
+              "other": 1.6436287037037036,
+              "pct_diff": -59.5
+            },
+            "mean_cost_usd": {
+              "c1": 0.00027675555555555555,
+              "other": 9.1025e-05,
+              "pct_diff": -67.1
+            }
+          },
+          "C5": {
+            "mean_input_tokens": {
+              "c1": 1304.2222222222222,
+              "other": 2150.5555555555557,
+              "pct_diff": 64.9
+            },
+            "mean_output_tokens": {
+              "c1": 135.2037037037037,
+              "other": 123.33333333333333,
+              "pct_diff": -8.8
+            },
+            "mean_handoff_tokens": {
+              "c1": 183.88888888888889,
+              "other": 395.27777777777777,
+              "pct_diff": 115.0
+            },
+            "mean_tool_calls": {
+              "c1": 3.5925925925925926,
+              "other": 4.944444444444445,
+              "pct_diff": 37.6
+            },
+            "mean_wall_time_seconds": {
+              "c1": 4.062778185185185,
+              "other": 4.217494666666667,
+              "pct_diff": 3.8
+            },
+            "mean_cost_usd": {
+              "c1": 0.00027675555555555555,
+              "other": 0.0003965833333333333,
+              "pct_diff": 43.3
+            }
+          },
+          "C6": {
+            "mean_input_tokens": {
+              "c1": 1304.2222222222222,
+              "other": 1939.9259259259259,
+              "pct_diff": 48.7
+            },
+            "mean_output_tokens": {
+              "c1": 135.2037037037037,
+              "other": 102.11111111111111,
+              "pct_diff": -24.5
+            },
+            "mean_handoff_tokens": {
+              "c1": 183.88888888888889,
+              "other": 395.27777777777777,
+              "pct_diff": 115.0
+            },
+            "mean_tool_calls": {
+              "c1": 3.5925925925925926,
+              "other": 5,
+              "pct_diff": 39.2
+            },
+            "mean_wall_time_seconds": {
+              "c1": 4.062778185185185,
+              "other": 3.875167462962963,
+              "pct_diff": -4.6
+            },
+            "mean_cost_usd": {
+              "c1": 0.00027675555555555555,
+              "other": 0.00035225555555555555,
+              "pct_diff": 27.3
+            }
+          }
+        }
+      }
+    }
+  },
+  "dropped_cells": {
+    "gemini-3.5-flash-lite": {
+      "summary": {
+        "model_id": "gemini-3.5-flash-lite",
+        "total_cells_seen": 60,
+        "matched_cells": 60,
+        "dropped_cells": 0
+      },
+      "dropped": []
+    },
+    "gpt-4o-mini": {
+      "summary": {
+        "model_id": "gpt-4o-mini",
+        "total_cells_seen": 6,
+        "matched_cells": 0,
+        "dropped_cells": 6
+      },
+      "dropped": [
+        {
+          "cell": [
+            "W1",
+            "F0",
+            "NA"
+          ],
+          "present_conditions": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ],
+          "missing": [
+            "C1"
+          ]
+        },
+        {
+          "cell": [
+            "W1",
+            "F5",
+            "NA"
+          ],
+          "present_conditions": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ],
+          "missing": [
+            "C1"
+          ]
+        },
+        {
+          "cell": [
+            "W2",
+            "F0",
+            "NA"
+          ],
+          "present_conditions": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ],
+          "missing": [
+            "C1"
+          ]
+        },
+        {
+          "cell": [
+            "W2",
+            "F5",
+            "NA"
+          ],
+          "present_conditions": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ],
+          "missing": [
+            "C1"
+          ]
+        },
+        {
+          "cell": [
+            "W2-nonidempotent",
+            "F0",
+            "NA"
+          ],
+          "present_conditions": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ],
+          "missing": [
+            "C1"
+          ]
+        },
+        {
+          "cell": [
+            "W2-nonidempotent",
+            "F5",
+            "NA"
+          ],
+          "present_conditions": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ],
+          "missing": [
+            "C1"
+          ]
+        }
+      ]
+    },
+    "gpt-4o-mini-2024-07-18": {
+      "summary": {
+        "model_id": "gpt-4o-mini-2024-07-18",
+        "total_cells_seen": 60,
+        "matched_cells": 54,
+        "dropped_cells": 6
+      },
+      "dropped": [
+        {
+          "cell": [
+            "W1",
+            "F0",
+            "NA"
+          ],
+          "present_conditions": [
+            "C1"
+          ],
+          "missing": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ]
+        },
+        {
+          "cell": [
+            "W1",
+            "F5",
+            "NA"
+          ],
+          "present_conditions": [
+            "C1"
+          ],
+          "missing": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ]
+        },
+        {
+          "cell": [
+            "W2",
+            "F0",
+            "NA"
+          ],
+          "present_conditions": [
+            "C1"
+          ],
+          "missing": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ]
+        },
+        {
+          "cell": [
+            "W2",
+            "F5",
+            "NA"
+          ],
+          "present_conditions": [
+            "C1"
+          ],
+          "missing": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ]
+        },
+        {
+          "cell": [
+            "W2-nonidempotent",
+            "F0",
+            "NA"
+          ],
+          "present_conditions": [
+            "C1"
+          ],
+          "missing": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ]
+        },
+        {
+          "cell": [
+            "W2-nonidempotent",
+            "F5",
+            "NA"
+          ],
+          "present_conditions": [
+            "C1"
+          ],
+          "missing": [
+            "C4",
+            "C4+G",
+            "C5",
+            "C6"
+          ]
+        }
+      ]
+    }
+  }
+}
